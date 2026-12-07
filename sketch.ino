@@ -11,6 +11,104 @@
 #include "fsm.h"
 #include "telemetry.h"
 
+/* --- Wokwi triage instrumentation (ticket 01) ----------------------------
+ * The stock STM32duino FreeRTOS configASSERT is a silent infinite loop; any
+ * kernel assert (e.g. the NVIC priority-bit probe in ARM_CM3 port.c:302 run
+ * from xPortStartScheduler) would hang the firmware with no UART output.
+ * The trap below prints `[ASSERT] <file>:<line>` using polled USART1 register
+ * writes, which work even with interrupts disabled or before Serial.begin().
+ * It logs and CONTINUES so one Wokwi run either boots or names the failing
+ * check; it halts after 8 reports to avoid log spam.
+ * ------------------------------------------------------------------------ */
+#define ASSERT_REPORT_LIMIT 8U
+
+static volatile uint8_t g_assertReports = 0U;
+
+extern "C" void freertos_assert_trap(const char *file, int line) {
+    if (g_assertReports >= ASSERT_REPORT_LIMIT) {
+        /* Too many reports already printed: park here so the log stays readable. */
+        for (;;) {
+        }
+    }
+    g_assertReports++;
+
+    /* Make sure USART1 is clocked and enabled even when called pre-Serial.begin().
+     * RCC base 0x40021000, APB2EN at +0x18, USART1EN = bit 14.
+     * USART1 base 0x40013800: SR +0x00, DR +0x04, BRR +0x08, CR1 +0x0C. */
+    volatile uint32_t *rcc_apb2en = (volatile uint32_t *)0x40021018UL;
+    volatile uint32_t *usart_sr   = (volatile uint32_t *)0x40013800UL;
+    volatile uint32_t *usart_dr   = (volatile uint32_t *)0x40013804UL;
+    volatile uint32_t *usart_brr  = (volatile uint32_t *)0x40013808UL;
+    volatile uint32_t *usart_cr1  = (volatile uint32_t *)0x4001380CUL;
+
+    if ((*rcc_apb2en & (1UL << 14)) == 0UL) {
+        *rcc_apb2en |= (1UL << 14);              /* Enable USART1 clock */
+        *usart_brr = 0x271UL;                    /* 72 MHz / 115200 baud */
+        *usart_cr1 = (1UL << 13) | (1UL << 3);   /* UE | TE */
+    }
+
+    const char *text = "[ASSERT] ";
+    while (*text != '\0') {
+        while ((*usart_sr & (1UL << 7)) == 0UL) { /* Wait TXE */
+        }
+        *usart_dr = (uint32_t)(uint8_t)*text++;
+    }
+    while (*file != '\0') {
+        while ((*usart_sr & (1UL << 7)) == 0UL) {
+        }
+        *usart_dr = (uint32_t)(uint8_t)*file++;
+    }
+    while ((*usart_sr & (1UL << 7)) == 0UL) {
+    }
+    *usart_dr = (uint32_t)':';
+
+    if (line < 0) {
+        line = -line;
+    }
+    char digits[12];
+    int idx = 0;
+    do {
+        digits[idx++] = (char)('0' + (line % 10));
+        line /= 10;
+    } while (line > 0 && idx < (int)(sizeof(digits) - 1U));
+    while (idx > 0) {
+        while ((*usart_sr & (1UL << 7)) == 0UL) {
+        }
+        *usart_dr = (uint32_t)(uint8_t)digits[--idx];
+    }
+    while ((*usart_sr & (1UL << 7)) == 0UL) {
+    }
+    *usart_dr = (uint32_t)'\r';
+    while ((*usart_sr & (1UL << 7)) == 0UL) {
+    }
+    *usart_dr = (uint32_t)'\n';
+}
+
+/* Kernel hooks enabled by STM32FreeRTOSConfig.h: report the failing task
+ * name / heap state instead of dying silently (library blink variants are
+ * compiled out because their _BLINK config flags stay 0). */
+#if defined(configCHECK_FOR_STACK_OVERFLOW) && (configCHECK_FOR_STACK_OVERFLOW >= 1) && \
+    (configCHECK_FOR_STACK_OVERFLOW_BLINK == 0)
+extern "C" void vApplicationStackOverflowHook(TaskHandle_t pxTask, char *pcTaskName) {
+    (void)pxTask;
+    Serial.print("[OVF] stack overflow in task: ");
+    Serial.println(pcTaskName == nullptr ? "unknown" : pcTaskName);
+    for (;;) {
+    }
+}
+#endif
+
+#if defined(configUSE_MALLOC_FAILED_HOOK) && (configUSE_MALLOC_FAILED_HOOK == 1) && \
+    (configUSE_MALLOC_FAILED_HOOK_BLINK == 0)
+extern "C" void vApplicationMallocFailedHook(void) {
+    Serial.println("[HEAP] FreeRTOS malloc failed");
+    Serial.print("[HEAP] free heap words: ");
+    Serial.println((int)xPortGetFreeHeapSize());
+    for (;;) {
+    }
+}
+#endif
+
 /* --- Hardware peripheral handles --- */
 static LiquidCrystal_I2C g_lcd(LCD_I2C_ADDR, LCD_COLS, LCD_ROWS);
 static HardwareTimer *g_lampTimer = nullptr;
@@ -26,6 +124,7 @@ static SystemContext_t g_sharedContext;
 /* --- Hardware abstraction helpers --- */
 static void hal_init_gpio_and_buses(void) {
     Serial.begin(UART_BAUD_RATE);
+    Serial.println("[BOOT] 01 serial-ready @115200");
 
     Wire.setSDA(CFG_PIN_I2C_SDA);
     Wire.setSCL(CFG_PIN_I2C_SCL);
@@ -33,6 +132,9 @@ static void hal_init_gpio_and_buses(void) {
 
     g_lcd.init();
     g_lcd.backlight();
+    g_lcd.setCursor(0, 0);
+    g_lcd.print("BOOT");
+    Serial.println("[BOOT] 02 lcd-ok");
 
     analogReadResolution(12);
 
@@ -46,12 +148,14 @@ static void hal_init_gpio_and_buses(void) {
     digitalWrite(CFG_PIN_LED_RED, LOW);
 
     pinMode(CFG_PIN_BTN_POMODORO, INPUT_PULLUP);
+    Serial.println("[BOOT] 03 gpio-ok");
 
     g_lampTimer = new HardwareTimer(TIM3);
     g_lampTimer->setPWM(1, CFG_PIN_LAMP_PWM, 1000, 0);
 
     g_buzzerTimer = new HardwareTimer(TIM4);
     g_buzzerTimer->setPWM(3, CFG_PIN_BUZZER_PWM, 2000, 0);
+    Serial.println("[BOOT] 04 pwm-timers-ok");
 }
 
 static void hal_apply_outputs(const SystemOutputs_t *out) {
@@ -122,6 +226,7 @@ static void hal_render_lcd(const SystemContext_t *ctx,
  */
 static void Task_SensorAcquire(void *pvParameters) {
     (void)pvParameters;
+    Serial.println("[RUN] task=SensorAcquire first iteration");
     TickType_t last_wake = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(TASK_PERIOD_SENSOR_MS);
 
@@ -144,6 +249,7 @@ static void Task_SensorAcquire(void *pvParameters) {
  */
 static void Task_ControlFSM(void *pvParameters) {
     (void)pvParameters;
+    Serial.println("[RUN] task=ControlFSM first iteration");
     TickType_t last_wake = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(TASK_PERIOD_CONTROL_MS);
 
@@ -182,6 +288,7 @@ static void Task_ControlFSM(void *pvParameters) {
  */
 static void Task_DisplayTelemetry(void *pvParameters) {
     (void)pvParameters;
+    Serial.println("[RUN] task=DisplayTelemetry first iteration");
     TickType_t last_wake = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(TASK_PERIOD_TELEMETRY_MS);
     const uint8_t ticks_per_heartbeat = (uint8_t)(UART_HEARTBEAT_PERIOD_MS / TASK_PERIOD_TELEMETRY_MS);
@@ -236,6 +343,7 @@ void setup() {
         for (;;) {
         }
     }
+    Serial.println("[BOOT] 05 rtos-objects-ok");
 
     BaseType_t ok1 = xTaskCreate(Task_SensorAcquire,
                                  "SensorAcq",
@@ -261,7 +369,9 @@ void setup() {
         for (;;) {
         }
     }
+    Serial.println("[BOOT] 06 tasks-created");
 
+    Serial.println("[BOOT] 07 starting-scheduler");
     vTaskStartScheduler();
 
     Serial.println("[ERR] FreeRTOS scheduler exited unexpectedly");
