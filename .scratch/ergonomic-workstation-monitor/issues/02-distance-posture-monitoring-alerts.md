@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Wokwi Circuit, FreeRTOS Skeleton & Live Heartbeat Telemetry
 
-**Status:** ready-for-agent
+**Status:** ready-for-human (implemented & host-verified; pending one Wokwi runtime verification run)
 
 - [ ] Ultrasonic echo pulse width is captured non-blockingly via hardware timer Input Capture (`TIM2_CH2` on `PA1`) with only a 10 us trigger pulse (`PA4`)
 - [ ] Median-3 filter rejects single outlier spikes and isolated echo timeouts; sustained timeouts map to the away condition
@@ -20,3 +20,13 @@
   **Where things stand (`a8b9bf1`):** `sensors_update_baseline(&g_sensors, 0U, false, …)` currently publishes `DIST=0, distance_valid=false` — the ultrasonic path is exactly this ticket's scope. `SensorData_t` already carries `distance_cm` / `distance_valid` fields. Zone classification, grace counters, `POSTURE_WARNING` and `prev_state` restoration belong in `fsm.c` per the spec transition table; LCD (`D:XXXcm`) and `[EVT]` formats come from `telemetry.c` (`Task_ControlFSM` already calls `hal_render_lcd(..., &g_lcdCache)` immediately on state changes, and `scheduler_add` enforces RMS sorting + `uint32_t` wraparound safety).
   **Hardware notes:** HC-SR04 is already wired in `diagram.json` (`us1`: `TRIG→A4`, `ECHO→A1`); trigger = 10 µs `digitalWrite` pulse on `PA4` (the only allowed blocking delay per spec); echo capture = `TIM2_CH2` input capture on `PA1` via `HardwareTimer` (non-blocking — never `pulseIn`). The 100 ms slot (`Task_SensorAcquire`) is where acquisition lands.
   **Process:** TDD at the pure-C seams (median-3 filter, zone classification, grace timing — all host-testable with simulated timestamps, extend `tests/`); build via `.\build.ps1`; one decisive Wokwi run at the end against the acceptance list.
+- **2026-12-07 (Agent — Ticket 02 implemented & host-verified):**
+  - **Ultrasonic acquisition (`sketch.ino`, `sensors.c/.h`, `config.h`):** Configured `TIM2_CH2` (`PA1`) at 1 MHz (1 µs/tick, `ARR = 0xFFFF`) with rising/falling edge polarity switching in `isr_echo_capture` and overflow wrap-spoof protection in `isr_echo_overflow`; `Task_SensorAcquire` (100 ms) harvests the prior cycle's pulse width non-blockingly, converts `pulse_us / 58` (`58–25000 µs` valid bounds), runs a 3-sample median filter (`sensors_update`, treating timeouts as `0xFFFF` sentinel so isolated timeouts and single high/low spikes are rejected while ≥2 timeouts in 3 samples report `distance_valid=false`), and fires the next 10 µs `PA4` trigger pulse.
+  - **Posture FSM & alerts (`fsm.c/.h`, `actuators.c/.h`, `types.h`):** Added `DistanceZone_t` (`ZONE_TOO_CLOSE` `< 45`, `ZONE_NORMAL` `45–110`, `ZONE_HYSTERESIS` `111–120`, `ZONE_AWAY` `> 120` or invalid) via `fsm_classify_distance`; continuous `ZONE_TOO_CLOSE` for `T_POSTURE_GRACE` (`3 s` demo / `10 s` normal) saves `prev_state` and transitions `IDLE`/`WORK_FOCUS` to `POSTURE_WARNING` (red LED on, green LED off, double-beep every 5 s via `actuators_posture_double_beep_active` on `TIM4_CH3` `PB8`, immediate `[EVT]` UART + LCD sync). Returning to `45–120 cm` restores `prev_state` cleanly and resets grace/away counters; `BREAK_TIME` and `LOW_POWER_SLEEP` ignore posture violations.
+  - **Code-review fixes applied:** Prevented `g_echoOverflows == 1 && cap >= rise` from spoofing a valid distance on >65 ms pulses; tuned double-beep pulse windows (`180 ms` at `0 ms` and `380 ms`) for jitter immunity on the 200 ms control tick; kept sample-2 startup filtering conservative; extracted output/TIM2 reset helpers.
+  - **Verified locally (`.\build.ps1`):** Host tests pass `21/21` (`test_baseline` 4/4, `test_scheduler` 7/7, `test_posture` 10/10 under `-std=c11 -Wall -Wextra -Werror -pedantic`); STM32 Blue Pill firmware builds cleanly (`35656` B Flash / 54%, `1776` B RAM / 8%, `build/sketch.ino.bin` updated).
+  - **One Wokwi verification run checklist (VS Code `Wokwi: Start Simulator`):**
+    1. Set `us1` slider to `70 cm` → verify `D:070cm` on LCD and `DIST=70` in UART; green LED lit.
+    2. Move `us1` to `30 cm` → wait `3 s` (`DEMO_MODE=1`) → verify `[EVT] FSM: IDLE -> POSTURE_WARNING`, LCD `POSTURE! 00:25 / D:030cm`, red LED on / green off, and double-beep every 5 s on `bz1`.
+    3. Move `us1` to `115 cm` (neutral hysteresis) → verify immediate `[EVT] FSM: POSTURE_WARNING -> IDLE`, green LED back on, buzzer off, LCD `IDLE 00:25 / D:115cm`.
+    4. Move `us1` to `150 cm` (or out of range) → verify `D:150cm` (or `D:000cm` on sustained timeout) without triggering `POSTURE_WARNING`.

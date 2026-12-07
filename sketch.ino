@@ -31,14 +31,66 @@
 /* --- Hardware peripheral handles --- */
 static LiquidCrystal_I2C g_lcd(LCD_I2C_ADDR, LCD_COLS, LCD_ROWS);
 static HardwareTimer *g_lampTimer = nullptr;
-
 static HardwareTimer *g_buzzerTimer = nullptr;
+static HardwareTimer *g_echoTimer = nullptr;
+
+/* --- Ultrasonic TIM2_CH2 (PA1) non-blocking input capture state --- */
+typedef enum {
+    ECHO_CAP_IDLE = 0,
+    ECHO_CAP_WAIT_RISING,
+    ECHO_CAP_WAIT_FALLING,
+    ECHO_CAP_DONE
+} EchoCaptureState_t;
+
+static volatile EchoCaptureState_t g_echoState = ECHO_CAP_IDLE;
+static volatile uint16_t g_echoRiseTicks = 0U;
+static volatile uint16_t g_echoPulseUs = 0U;
+static volatile uint8_t g_echoOverflows = 0U;
+static volatile bool g_echoReady = false;
+static bool g_usArmed = false;
 
 /* --- Single-context shared state (no preemption between task slots) --- */
 static SensorData_t g_sensors;
+static DistanceFilter_t g_distFilter;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
+
+static inline void hal_echo_reset_rising(EchoCaptureState_t next_state) {
+    g_echoState = next_state;
+    LL_TIM_IC_SetPolarity(TIM2, LL_TIM_CHANNEL_CH2, LL_TIM_IC_POLARITY_RISING);
+    LL_TIM_ClearFlag_CC2(TIM2);
+}
+
+static void isr_echo_overflow(void) {
+    if (g_echoState == ECHO_CAP_WAIT_FALLING) {
+        g_echoOverflows++;
+        if (g_echoOverflows > 1U) {
+            /* Echo stayed high > 65 ms; abort so counter wrap cannot spoof a pulse. */
+            hal_echo_reset_rising(ECHO_CAP_IDLE);
+        }
+    }
+}
+
+static void isr_echo_capture(void) {
+    uint16_t cap = (uint16_t)g_echoTimer->getCaptureCompare(2, TICK_COMPARE_FORMAT);
+
+    if (g_echoState == ECHO_CAP_WAIT_RISING) {
+        g_echoRiseTicks = cap;
+        g_echoOverflows = 0U;
+        g_echoState = ECHO_CAP_WAIT_FALLING;
+        LL_TIM_IC_SetPolarity(TIM2, LL_TIM_CHANNEL_CH2, LL_TIM_IC_POLARITY_FALLING);
+        LL_TIM_ClearFlag_CC2(TIM2);
+    } else if (g_echoState == ECHO_CAP_WAIT_FALLING) {
+        bool wrapped_over_65ms = (g_echoOverflows > 1U) ||
+                                 (g_echoOverflows == 1U && cap >= g_echoRiseTicks);
+        if (!wrapped_over_65ms) {
+            g_echoPulseUs = (uint16_t)(cap - g_echoRiseTicks);
+            g_echoReady = true;
+        }
+        hal_echo_reset_rising(ECHO_CAP_DONE);
+    }
+}
 
 static void hal_log_first_run(bool *first_run, const char *task_name) {
     if (*first_run) {
@@ -83,7 +135,33 @@ static void hal_init_gpio_and_buses(void) {
 
     g_buzzerTimer = new HardwareTimer(TIM4);
     g_buzzerTimer->setPWM(3, CFG_PIN_BUZZER_PWM, 2000, 0);
-    Serial.println("[BOOT] 04 pwm-timers-ok");
+
+    g_echoTimer = new HardwareTimer(TIM2);
+    g_echoTimer->pause();
+    {
+        uint32_t tim_clk = g_echoTimer->getTimerClkFreq();
+        uint32_t prescaler = (tim_clk >= 1000000UL) ? (tim_clk / 1000000UL) : 1UL;
+        g_echoTimer->setPrescaleFactor(prescaler);
+    }
+    g_echoTimer->setOverflow(0x10000UL, TICK_FORMAT);
+    g_echoTimer->setMode(2, TIMER_INPUT_CAPTURE_RISING, CFG_PIN_US_ECHO);
+    g_echoTimer->attachInterrupt(isr_echo_overflow);
+    g_echoTimer->attachInterrupt(2, isr_echo_capture);
+    g_echoTimer->resume();
+    Serial.println("[BOOT] 04 timers-ok (PWM + TIM2_CH2 IC)");
+}
+
+static void hal_trigger_ultrasonic(void) {
+    noInterrupts();
+    g_echoReady = false;
+    g_echoPulseUs = 0U;
+    g_echoOverflows = 0U;
+    hal_echo_reset_rising(ECHO_CAP_WAIT_RISING);
+    interrupts();
+
+    digitalWrite(CFG_PIN_US_TRIG, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(CFG_PIN_US_TRIG, LOW);
 }
 
 static void hal_apply_outputs(const SystemOutputs_t *out) {
@@ -140,14 +218,32 @@ static void hal_render_lcd(const SystemContext_t *ctx,
 
 /**
  * Slot 1: Period 100 ms | RMS priority High (3).
- * Samples the LDR ADC and updates the sensor baseline.
+ * Harvests non-blocking TIM2_CH2 echo capture from the previous cycle, samples
+ * the LDR ADC, filters distance via median-3, and fires the next 10 us trigger.
  */
 static void Task_SensorAcquire(uint32_t now_ms) {
     static bool first_run = true;
     hal_log_first_run(&first_run, "SensorAcquire");
 
     uint16_t raw_lux = (uint16_t)analogRead(CFG_PIN_LDR_ADC);
-    sensors_update_baseline(&g_sensors, 0U, false, raw_lux, now_ms);
+
+    if (!g_usArmed) {
+        g_usArmed = true;
+        sensors_update_baseline(&g_sensors, 0U, false, raw_lux, now_ms);
+        hal_trigger_ultrasonic();
+        return;
+    }
+
+    noInterrupts();
+    bool ready = g_echoReady;
+    uint16_t pulse_us = g_echoPulseUs;
+    interrupts();
+
+    uint16_t raw_dist_cm = 0U;
+    bool dist_valid = ready && sensors_pulse_us_to_cm(pulse_us, &raw_dist_cm);
+    sensors_update(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, raw_lux, now_ms);
+
+    hal_trigger_ultrasonic();
 }
 
 /**
@@ -205,6 +301,7 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
 
 void setup() {
     sensors_init_sample(&g_sensors);
+    sensors_filter_init(&g_distFilter);
     fsm_init(&g_ctx, (DEMO_MODE != 0));
 
     hal_init_gpio_and_buses();

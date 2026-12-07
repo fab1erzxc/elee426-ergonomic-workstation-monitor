@@ -16,6 +16,13 @@ typedef enum {
     STATE_LOW_POWER_SLEEP
 } SystemState_t;
 
+typedef enum {
+    ZONE_TOO_CLOSE = 0,
+    ZONE_NORMAL,
+    ZONE_HYSTERESIS,
+    ZONE_AWAY
+} DistanceZone_t;
+
 typedef struct {
     uint16_t distance_cm;
     uint16_t lux_adc;
@@ -36,6 +43,11 @@ typedef struct {
     SystemState_t prev_state;
     uint32_t timer_remaining_sec;
     bool demo_mode;
+    bool posture_bad_active;
+    uint32_t posture_bad_start_ms;
+    uint32_t posture_alert_start_ms;
+    bool away_active;
+    uint32_t away_start_ms;
     SystemOutputs_t outputs;
 } SystemContext_t;
 

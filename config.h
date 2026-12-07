@@ -36,6 +36,22 @@
 #define TASK_PRIO_CONTROL         2U
 #define TASK_PRIO_TELEMETRY       1U
 
+/* --- Ultrasonic & posture / away thresholds --- */
+#define US_ECHO_MIN_US            58U
+#define US_ECHO_MAX_US            25000U
+#define US_US_PER_CM              58U
+
+#define DIST_NORMAL_MIN_CM        45U
+#define DIST_NORMAL_MAX_CM        110U
+#define DIST_HYSTERESIS_MAX_CM    120U
+
+#define POSTURE_GRACE_DEMO_MS     3000U
+#define POSTURE_GRACE_NORMAL_MS   10000U
+
+#define POSTURE_BEEP_PERIOD_MS    5000U
+#define POSTURE_BEEP_PULSE_MS     180U
+#define POSTURE_BEEP2_START_MS    380U
+
 /* --- Pomodoro initial focus durations --- */
 #define WORK_DURATION_DEMO_SEC    25U
 #define WORK_DURATION_NORMAL_SEC  (25U * 60U)

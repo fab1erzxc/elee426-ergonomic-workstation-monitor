@@ -17,6 +17,12 @@ void actuators_init_outputs(SystemOutputs_t *out);
  */
 uint8_t actuators_clamp_pwm_pct(uint16_t pct);
 
+/**
+ * Return true during the active pulses of the posture-warning double-beep
+ * cadence (two short pulses every 5000 ms, tolerant to control-tick jitter).
+ */
+bool actuators_posture_double_beep_active(uint32_t elapsed_ms);
+
 #ifdef __cplusplus
 }
 #endif

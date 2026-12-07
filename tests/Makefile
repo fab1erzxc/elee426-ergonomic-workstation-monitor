@@ -16,9 +16,13 @@ $(BUILD_DIR)/test_baseline: test_baseline.c $(CORE_SRCS) test_runner.h | $(BUILD
 $(BUILD_DIR)/test_scheduler: test_scheduler.c ../scheduler.c ../scheduler.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) test_scheduler.c ../scheduler.c -o $@
 
-test: $(BUILD_DIR)/test_baseline $(BUILD_DIR)/test_scheduler
+$(BUILD_DIR)/test_posture: test_posture.c $(CORE_SRCS) test_runner.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) test_posture.c $(CORE_SRCS) -o $@
+
+test: $(BUILD_DIR)/test_baseline $(BUILD_DIR)/test_scheduler $(BUILD_DIR)/test_posture
 	./$(BUILD_DIR)/test_baseline
 	./$(BUILD_DIR)/test_scheduler
+	./$(BUILD_DIR)/test_posture
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -8,6 +8,11 @@ extern "C" {
 #endif
 
 /**
+ * Classify a filtered distance reading into its ergonomic zone.
+ */
+DistanceZone_t fsm_classify_distance(uint16_t distance_cm, bool distance_valid);
+
+/**
  * Initialize the finite-state machine context into STATE_IDLE.
  */
 void fsm_init(SystemContext_t *ctx, bool demo_mode);
