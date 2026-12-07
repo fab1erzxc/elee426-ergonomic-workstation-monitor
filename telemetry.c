@@ -3,6 +3,102 @@
 #include <stdio.h>
 #include <string.h>
 
+static void sw_uart_push_byte(SwUartRx_t *rx, uint8_t byte) {
+    uint8_t next_head = (uint8_t)((rx->head + 1U) % SW_UART_RX_BUF_SIZE);
+    if (next_head != rx->tail) {
+        rx->buf[rx->head] = (char)byte;
+        rx->head = next_head;
+    }
+}
+
+static void sw_uart_advance_bits(SwUartRx_t *rx, uint32_t nbits, uint8_t level) {
+    for (uint32_t k = 0U; k < nbits && rx->bit_pos < 10U; k++) {
+        if (rx->bit_pos >= 1U && rx->bit_pos <= 8U && level != 0U) {
+            rx->rx_byte |= (uint8_t)(1U << (rx->bit_pos - 1U));
+        }
+        rx->bit_pos++;
+    }
+}
+
+void sw_uart_rx_init(SwUartRx_t *rx) {
+    if (rx == NULL) {
+        return;
+    }
+
+    rx->in_frame = false;
+    rx->bit_pos = 0U;
+    rx->rx_byte = 0U;
+    rx->last_level = 1U;
+    rx->last_edge_us = 0U;
+    rx->head = 0U;
+    rx->tail = 0U;
+}
+
+void sw_uart_rx_isr_edge(SwUartRx_t *rx, bool pin_high, uint32_t now_us) {
+    if (rx == NULL) {
+        return;
+    }
+
+    uint8_t new_level = pin_high ? 1U : 0U;
+    if (rx->in_frame) {
+        uint32_t dt = (uint32_t)(now_us - rx->last_edge_us);
+        uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
+
+        if (nbits == 0U && rx->bit_pos == 0U) {
+            rx->in_frame = false;
+        } else if (dt > (12U * SW_UART_BIT_US) && rx->last_level == 0U) {
+            rx->in_frame = false;
+        } else {
+            sw_uart_advance_bits(rx, nbits, rx->last_level);
+            if (rx->bit_pos >= 9U) {
+                bool valid_stop = (rx->last_level == 1U) || (new_level == 1U);
+                if (valid_stop) {
+                    sw_uart_push_byte(rx, rx->rx_byte);
+                }
+                rx->in_frame = false;
+            } else {
+                rx->last_level = new_level;
+                rx->last_edge_us = now_us;
+            }
+        }
+    }
+
+    if (!rx->in_frame && new_level == 0U) {
+        rx->in_frame = true;
+        rx->bit_pos = 0U;
+        rx->rx_byte = 0U;
+        rx->last_level = 0U;
+        rx->last_edge_us = now_us;
+    }
+}
+
+void sw_uart_rx_flush(SwUartRx_t *rx, uint32_t now_us) {
+    if (rx == NULL || !rx->in_frame) {
+        return;
+    }
+
+    uint32_t dt = (uint32_t)(now_us - rx->last_edge_us);
+    uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
+
+    if (rx->last_level == 1U && (rx->bit_pos + nbits) >= 9U) {
+        sw_uart_advance_bits(rx, 9U - rx->bit_pos, 1U);
+        sw_uart_push_byte(rx, rx->rx_byte);
+        rx->in_frame = false;
+    } else if (dt > (12U * SW_UART_BIT_US)) {
+        rx->in_frame = false;
+    }
+}
+
+int sw_uart_rx_pop(SwUartRx_t *rx) {
+    if (rx == NULL || rx->head == rx->tail) {
+        return -1;
+    }
+
+    uint8_t ch = (uint8_t)rx->buf[rx->tail];
+    rx->tail = (uint8_t)((rx->tail + 1U) % SW_UART_RX_BUF_SIZE);
+    return (int)ch;
+}
+
 static char ascii_upper(char ch) {
     if (ch >= 'a' && ch <= 'z') {
         return (char)(ch - ('a' - 'A'));

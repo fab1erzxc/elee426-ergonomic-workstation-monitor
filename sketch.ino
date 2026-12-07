@@ -55,9 +55,15 @@ static DistanceFilter_t g_distFilter;
 static LuxFilter_t g_luxFilter;
 static ButtonDebouncer_t g_btnDebouncer;
 static UartCmdParser_t g_uartParser;
+static SwUartRx_t g_swUartRx;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
+
+static void isr_uart_rx_exti(void) {
+    bool pin_high = (digitalRead(CFG_PIN_UART_RX) == HIGH);
+    sw_uart_rx_isr_edge(&g_swUartRx, pin_high, (uint32_t)micros());
+}
 
 static void isr_button_exti(void) {
     bool pressed = (digitalRead(CFG_PIN_BTN_POMODORO) == LOW);
@@ -106,6 +112,7 @@ static void hal_log_first_run(bool *first_run, const char *task_name) {
 static void hal_init_gpio_and_buses(void) {
     Serial.begin(UART_BAUD_RATE);
     Serial.println("[BOOT] 01 serial-ready @115200");
+    attachInterrupt(digitalPinToInterrupt(CFG_PIN_UART_RX), isr_uart_rx_exti, CHANGE);
 
     Wire.setSDA(CFG_PIN_I2C_SDA);
     Wire.setSCL(CFG_PIN_I2C_SCL);
@@ -283,18 +290,36 @@ static void Task_ControlFSM(uint32_t now_ms) {
     }
 }
 
+static void hal_process_uart_byte(char ch) {
+    UartCommand_t cmd = telemetry_uart_cmd_feed_char(&g_uartParser, ch);
+    if (cmd != UART_CMD_NONE) {
+        bool next_demo = (cmd == UART_CMD_DEMO) ? true :
+                         (cmd == UART_CMD_NORMAL) ? false : !g_ctx.demo_mode;
+        fsm_set_demo_mode(&g_ctx, next_demo);
+        Serial.print("[EVT] MODE=");
+        Serial.println(g_ctx.demo_mode ? "DEMO" : "NORMAL");
+        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+    }
+}
+
 static void hal_poll_uart_commands(void) {
     for (uint8_t i = 0U; i < 64U && Serial.available() > 0; i++) {
-        char ch = (char)Serial.read();
-        UartCommand_t cmd = telemetry_uart_cmd_feed_char(&g_uartParser, ch);
-        if (cmd != UART_CMD_NONE) {
-            bool next_demo = (cmd == UART_CMD_DEMO) ? true :
-                             (cmd == UART_CMD_NORMAL) ? false : !g_ctx.demo_mode;
-            fsm_set_demo_mode(&g_ctx, next_demo);
-            Serial.print("[EVT] MODE=");
-            Serial.println(g_ctx.demo_mode ? "DEMO" : "NORMAL");
-            hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+        hal_process_uart_byte((char)Serial.read());
+    }
+
+    /* Decode 9600-baud Wokwi $serialMonitor:TX frames via EXTI10 when USART1 RX stays idle. */
+    noInterrupts();
+    sw_uart_rx_flush(&g_swUartRx, (uint32_t)micros());
+    interrupts();
+
+    for (uint8_t i = 0U; i < SW_UART_RX_BUF_SIZE; i++) {
+        noInterrupts();
+        int ch = sw_uart_rx_pop(&g_swUartRx);
+        interrupts();
+        if (ch < 0) {
+            break;
         }
+        hal_process_uart_byte((char)ch);
     }
 }
 
@@ -337,6 +362,7 @@ void setup() {
     sensors_lux_filter_init(&g_luxFilter);
     button_init(&g_btnDebouncer);
     telemetry_uart_cmd_init(&g_uartParser);
+    sw_uart_rx_init(&g_swUartRx);
     fsm_init(&g_ctx, (DEMO_MODE != 0));
 
     hal_init_gpio_and_buses();

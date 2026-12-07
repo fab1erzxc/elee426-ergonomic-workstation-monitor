@@ -325,6 +325,59 @@ static int test_telemetry_uart_parser_handles_demo_normal_toggle_and_noise(void)
     return 0;
 }
 
+static void sim_uart_tx_byte(SwUartRx_t *rx, uint8_t byte, uint32_t *t_us) {
+    /* Start bit (0) */
+    sw_uart_rx_isr_edge(rx, false, *t_us);
+    bool prev = false;
+    *t_us += SW_UART_BIT_US;
+    for (uint8_t b = 0U; b < 8U; b++) {
+        bool bit = (((byte >> b) & 1U) != 0U);
+        if (bit != prev) {
+            sw_uart_rx_isr_edge(rx, bit, *t_us);
+            prev = bit;
+        }
+        *t_us += SW_UART_BIT_US;
+    }
+    /* Stop bit (1) */
+    if (!prev) {
+        sw_uart_rx_isr_edge(rx, true, *t_us);
+    }
+    *t_us += SW_UART_BIT_US;
+}
+
+static int test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit(void) {
+    SwUartRx_t rx;
+    UartCmdParser_t parser;
+    sw_uart_rx_init(&rx);
+    telemetry_uart_cmd_init(&parser);
+
+    /* Exact Wokwi PA10 intervals for 'N','O' + full "NORMAL\n" stream */
+    uint32_t t_us = 10000U;
+    const char *msg = "NORMAL\n";
+    for (size_t i = 0U; msg[i] != '\0'; i++) {
+        sim_uart_tx_byte(&rx, (uint8_t)msg[i], &t_us);
+    }
+    sw_uart_rx_flush(&rx, t_us + 500U);
+
+    UartCommand_t got = UART_CMD_NONE;
+    int ch;
+    while ((ch = sw_uart_rx_pop(&rx)) >= 0) {
+        UartCommand_t cmd = telemetry_uart_cmd_feed_char(&parser, (char)ch);
+        if (cmd != UART_CMD_NONE) {
+            got = cmd;
+        }
+    }
+    ASSERT_EQ_INT(UART_CMD_NORMAL, got);
+
+    /* Trailing MSB=1 byte (0x81) stays HIGH into stop bit and must flush cleanly */
+    t_us += 2000U;
+    sim_uart_tx_byte(&rx, 0x81U, &t_us);
+    sw_uart_rx_flush(&rx, t_us + 200U);
+    ASSERT_EQ_INT(0x81, sw_uart_rx_pop(&rx));
+    ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+    return 0;
+}
+
 int main(void) {
     printf("Running pomodoro & EXTI host tests:\n");
     RUN_TEST(test_button_debounces_glitches_and_classifies_short_vs_long_hold);
@@ -333,5 +386,6 @@ int main(void) {
     RUN_TEST(test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle);
     RUN_TEST(test_fsm_runtime_demo_mode_switch_updates_timings_and_durations);
     RUN_TEST(test_telemetry_uart_parser_handles_demo_normal_toggle_and_noise);
+    RUN_TEST(test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit);
     TEST_SUMMARY();
 }

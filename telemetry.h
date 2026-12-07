@@ -10,6 +10,39 @@ extern "C" {
 #endif
 
 #define UART_CMD_BUF_SIZE 16U
+#define SW_UART_RX_BUF_SIZE 64U
+#define SW_UART_BIT_US 104U
+
+typedef struct {
+    bool in_frame;
+    uint8_t bit_pos;
+    uint8_t rx_byte;
+    uint8_t last_level;
+    uint32_t last_edge_us;
+    uint8_t head;
+    uint8_t tail;
+    char buf[SW_UART_RX_BUF_SIZE];
+} SwUartRx_t;
+
+/**
+ * Initialize software 9600-baud EXTI+microsecond UART RX decoder.
+ */
+void sw_uart_rx_init(SwUartRx_t *rx);
+
+/**
+ * Feed a pin-change edge (pin_high, timestamp now_us) from EXTI ISR.
+ */
+void sw_uart_rx_isr_edge(SwUartRx_t *rx, bool pin_high, uint32_t now_us);
+
+/**
+ * Finalize a trailing high stop-bit byte after idle time when no further edge arrives.
+ */
+void sw_uart_rx_flush(SwUartRx_t *rx, uint32_t now_us);
+
+/**
+ * Pop one decoded byte, or return -1 when empty.
+ */
+int sw_uart_rx_pop(SwUartRx_t *rx);
 
 typedef enum {
     UART_CMD_NONE = 0,

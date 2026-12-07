@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Distance Sensing, Posture Monitoring & Alert Loop
 
-**Status:** ready-for-human (implemented & host-verified; pending live Wokwi verification)
+**Status:** resolved (2026-12-08 — verified live in Wokwi)
 
 - [x] Pushbutton (`PB12`, internal pull-up) triggers via `EXTI` with 50 ms software debounce and minimal ISR logic
 - [x] Short press (`< 1.5 s`) toggles `IDLE` <-> `WORK_FOCUS` while preserving remaining `MM:SS` countdown; long hold (`>= 1.5 s`) triggers immediately at 1.5 s with an audible beep and reloads full focus duration in `IDLE`
@@ -38,3 +38,10 @@
     4. Let `WORK_FOCUS` reach `00:00` -> chime + `BREAK_TIME` (`00:05`, green LED blinks 1 Hz) -> chime + `IDLE 00:25`.
     5. Start `WORK_FOCUS`, hold `btn1` >= 1.5 s -> immediate beep + `[EVT] BTN: LONG_HOLD (reset)` + `IDLE 00:25`.
     6. Send `NORMAL` in Serial Monitor -> `[EVT] MODE=NORMAL`, LCD shows `25:00`; send `DEMO` -> `[EVT] MODE=DEMO`, LCD shows `00:25`.
+- **2026-12-08 (User verification run — TICKET CLOSED):**
+  - Live Wokwi runs verified:
+    - `EXTI12` (`PB12`) short press (`IDLE <-> WORK_FOCUS`, preserving `TMR=24`, `TMR=3`) and immediate `1.5 s` long-hold reset (`[EVT] BTN: LONG_HOLD (reset)`, `WORK_FOCUS -> IDLE`, `TMR=25`).
+    - Countdown continuity through posture alert (`WORK_FOCUS` `TMR=14` → `POSTURE_WARNING` `TMR=13 -> 12` → `WORK_FOCUS` `TMR=11`).
+    - Full Pomodoro break cycle (`WORK_FOCUS` `25 -> 1` → `BREAK_TIME` `5 -> 1` with 1 Hz green LED blink → `IDLE` `25`).
+    - Live Wokwi probe revealed `$serialMonitor:TX` drives `PA10` at `9600` baud (`104 µs/bit`) while `USART1->SR` keeps `RXNE=0`; added `SwUartRx_t` (`EXTI10` + `micros()` 9600-baud decoder, `docs/adr/0003-exti10-sw-uart-rx-9600.md`) and user confirmed live `NORMAL`/`DEMO` switching in VS Code Wokwi terminal.
+  - Host tests pass `35/35` (`.\build.ps1`), STM32 firmware builds cleanly (`36532` B Flash / 55%, `1932` B RAM / 9%). **Status: resolved**.
