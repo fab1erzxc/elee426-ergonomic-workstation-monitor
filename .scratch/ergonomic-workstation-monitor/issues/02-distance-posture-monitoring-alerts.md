@@ -4,14 +4,14 @@
 
 **Blocked by:** 01 — Wokwi Circuit, FreeRTOS Skeleton & Live Heartbeat Telemetry
 
-**Status:** ready-for-human (implemented & host-verified; pending one Wokwi runtime verification run)
+**Status:** resolved (2026-12-08 — verified live in Wokwi)
 
-- [ ] Ultrasonic echo pulse width is captured non-blockingly via `EXTI1` (`PA1`) + hardware `TIM2` 1 MHz counter (Wokwi fallback from `TIM2_CH2` IC per `docs/adr/0002`) with only a ~10 us trigger pulse (`PA4`)
-- [ ] Median-3 filter rejects single outlier spikes and isolated echo timeouts; sustained timeouts map to the away condition
-- [ ] Distance `45–110 cm` and neutral hysteresis `110–120 cm` reset grace/away counters and keep the green LED lit
-- [ ] Continuous distance `< 45 cm` exceeding `T_POSTURE_GRACE` saves `prev_state` and transitions `IDLE` or `WORK_FOCUS` to `POSTURE_WARNING`, lighting the red LED, turning off the green LED, sounding a short double-beep every 5 s via `TIM4_CH3` PWM (`PB8`), and logging `[EVT]` over UART
-- [ ] Posture alert does not trigger during `BREAK_TIME` or `LOW_POWER_SLEEP`; returning to `45–120 cm` restores `prev_state` cleanly
-- [ ] LCD displays updated distance `D:XXXcm` and state tag; host behavioral tests verify filtering, hysteresis, grace timing, 5 s beep cadence, and state restoration
+- [x] Ultrasonic echo pulse width is captured non-blockingly via `EXTI1` (`PA1`) + hardware `TIM2` 1 MHz counter (Wokwi fallback from `TIM2_CH2` IC per `docs/adr/0002`) with only a ~10 us trigger pulse (`PA4`)
+- [x] Median-3 filter rejects single outlier spikes and isolated echo timeouts; sustained timeouts map to the away condition
+- [x] Distance `45–110 cm` and neutral hysteresis `110–120 cm` reset grace/away counters and keep the green LED lit
+- [x] Continuous distance `< 45 cm` exceeding `T_POSTURE_GRACE` saves `prev_state` and transitions `IDLE` or `WORK_FOCUS` to `POSTURE_WARNING`, lighting the red LED, turning off the green LED, sounding a short double-beep every 5 s via `TIM4_CH3` PWM (`PB8`), and logging `[EVT]` over UART
+- [x] Posture alert does not trigger during `BREAK_TIME` or `LOW_POWER_SLEEP`; returning to `45–120 cm` restores `prev_state` cleanly
+- [x] LCD displays updated distance `D:XXXcm` and state tag; host behavioral tests verify filtering, hysteresis, grace timing, 5 s beep cadence, and state restoration
 
 ## Comments
 
@@ -33,3 +33,4 @@
 - **2026-12-08 (User probe + Agent — `TIM2_CH2` IC limitation confirmed in Wokwi, switched to `EXTI1` + `TIM2->CNT`, see `docs/adr/0002`):**
   - Live probe returned `sw_high=1 sw_fall=1 sw_us=23532 cap_irq=0 tim_cnt=30426 tim_sr=0x0 tim_ccer=0x10 tim_dier=0x5`: Wokwi Blue Pill does not emulate `TIM2` Input Capture `CC2IF` latching from `PA1`, while `us1` and `TIM2->CNT` (1 MHz) work cleanly.
   - Switched `sketch.ino` to `EXTI1` (`CHANGE` on `PA1`) timestamping `TIM2->CNT` (`1 µs/tick`) with `isr_echo_overflow` wraparound protection (per `PRD.md` `Timer/EXTI` option and `docs/adr/0002-exti-plus-tim2-echo-capture.md`). Ready for live Ticket 02 verification run.
+- **2026-12-08 (User verification run — TICKET CLOSED):** Live Wokwi run confirmed `DIST=405 → 18` with exact 3 s `T_POSTURE_GRACE` (`TICK=4098..6098` in `IDLE`), transition `[EVT] FSM: IDLE -> POSTURE_WARNING` (`TICK=7098..10098`) with red LED, LCD update, and double-beep alert, followed by `[EVT] FSM: POSTURE_WARNING -> IDLE` upon returning to `DIST=87`. **Status: resolved** (unblocks Ticket 04).
