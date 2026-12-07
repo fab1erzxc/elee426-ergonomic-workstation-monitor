@@ -148,7 +148,7 @@
     [ "btn1:2.l", "stm32:GND.3", "black", [] ]
   ],
   "serialMonitor": {
-    "display": "terminal",
+    "display": "always",
     "newline": "lf"
   },
   "dependencies": {}
