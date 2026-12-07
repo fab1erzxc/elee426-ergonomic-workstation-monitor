@@ -1,12 +1,19 @@
 #ifndef TELEMETRY_H
 #define TELEMETRY_H
 
+#include "config.h"
 #include "types.h"
 #include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef struct {
+    char line1[LCD_COLS + 1U];
+    char line2[LCD_COLS + 1U];
+    bool backlight;
+} LcdRenderCache_t;
 
 /**
  * Return the canonical UART telemetry name for a SystemState_t value.

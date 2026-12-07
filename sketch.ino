@@ -73,12 +73,6 @@ static void hal_apply_outputs(const SystemOutputs_t *out) {
     }
 }
 
-typedef struct {
-    char line1[LCD_COLS + 1U];
-    char line2[LCD_COLS + 1U];
-    bool backlight;
-} LcdRenderCache_t;
-
 static bool hal_read_snapshot(SensorData_t *sensors_out, SystemContext_t *ctx_out) {
     if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(20)) != pdTRUE) {
         return false;
