@@ -1,0 +1,15 @@
+# Build artifacts (host test harness and local firmware outputs)
+tests/build/
+build/
+*.o
+*.obj
+*.exe
+*.out
+*.elf
+*.bin
+*.hex
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db
