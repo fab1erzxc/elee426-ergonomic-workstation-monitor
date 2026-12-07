@@ -1,0 +1,77 @@
+#include "test_runner.h"
+#include "config.h"
+#include "types.h"
+#include "fsm.h"
+#include "telemetry.h"
+#include "sensors.h"
+#include "actuators.h"
+
+static int test_fsm_initializes_to_idle_with_liveness_outputs(void) {
+    SystemContext_t ctx;
+    SensorData_t sensors = { .distance_cm = 70U, .lux_adc = 2048U, .timestamp_ms = 0U, .distance_valid = true };
+
+    fsm_init(&ctx, true);
+    fsm_step(&ctx, &sensors, 0U);
+
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.prev_state);
+    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_TRUE(ctx.demo_mode);
+    ASSERT_TRUE(ctx.outputs.green_led);
+    ASSERT_FALSE(ctx.outputs.red_led);
+    ASSERT_FALSE(ctx.outputs.buzzer_active);
+    ASSERT_TRUE(ctx.outputs.lcd_backlight);
+    ASSERT_EQ_INT(0, ctx.outputs.lamp_pwm_pct);
+    return 0;
+}
+
+static int test_telemetry_formats_idle_uart_heartbeat(void) {
+    char buf[128];
+    int len = telemetry_format_uart_status(buf, sizeof(buf), 1000U, STATE_IDLE, 62U, 2048U, 0U, 25U);
+
+    ASSERT_TRUE(len > 0);
+    ASSERT_EQ_STR("TICK=1000,STATE=IDLE,DIST=62,LUX_ADC=2048,PWM=0,TMR=25", buf);
+    return 0;
+}
+
+static int test_telemetry_formats_initial_idle_lcd_lines(void) {
+    char line1[17];
+    char line2[17];
+    int rc = telemetry_format_lcd(line1, line2, sizeof(line1), STATE_IDLE, 25U, 62U, 0U);
+
+    ASSERT_EQ_INT(0, rc);
+    ASSERT_EQ_STR("IDLE     00:25  ", line1);
+    ASSERT_EQ_STR("D:062cm L:000%  ", line2);
+    return 0;
+}
+
+static int test_sensors_and_actuators_baseline_bounds(void) {
+    SensorData_t data;
+    SystemOutputs_t out;
+
+    sensors_init_sample(&data);
+    ASSERT_FALSE(data.distance_valid);
+    ASSERT_EQ_INT(0, data.distance_cm);
+
+    sensors_update_baseline(&data, 65U, true, 5000U, 200U);
+    ASSERT_TRUE(data.distance_valid);
+    ASSERT_EQ_INT(65, data.distance_cm);
+    ASSERT_EQ_INT(4095, data.lux_adc);
+    ASSERT_EQ_INT(200, data.timestamp_ms);
+
+    actuators_init_outputs(&out);
+    ASSERT_TRUE(out.green_led);
+    ASSERT_FALSE(out.red_led);
+    ASSERT_EQ_INT(100, actuators_clamp_pwm_pct(150U));
+    ASSERT_EQ_INT(42, actuators_clamp_pwm_pct(42U));
+    return 0;
+}
+
+int main(void) {
+    printf("Running baseline host tests:\n");
+    RUN_TEST(test_fsm_initializes_to_idle_with_liveness_outputs);
+    RUN_TEST(test_telemetry_formats_idle_uart_heartbeat);
+    RUN_TEST(test_telemetry_formats_initial_idle_lcd_lines);
+    RUN_TEST(test_sensors_and_actuators_baseline_bounds);
+    TEST_SUMMARY();
+}

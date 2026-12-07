@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "author": "Makar Derkach (ELEE426)",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-stm32-bluepill",
+      "id": "stm32",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr1",
+      "top": 40,
+      "left": -260,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us1",
+      "top": -220,
+      "left": -220,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd1",
+      "top": -220,
+      "left": 140,
+      "attrs": {
+        "pins": "i2c",
+        "i2c-address": "0x27"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_lamp",
+      "top": 150,
+      "left": -200,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_lamp",
+      "top": 180,
+      "left": -120,
+      "attrs": {
+        "color": "white",
+        "label": "LAMP"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_green",
+      "top": 150,
+      "left": -20,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": 180,
+      "left": 40,
+      "attrs": {
+        "color": "green",
+        "label": "OK"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_red",
+      "top": 150,
+      "left": 80,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": 180,
+      "left": 140,
+      "attrs": {
+        "color": "red",
+        "label": "ALERT"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": 170,
+      "left": 230,
+      "attrs": {
+        "volume": "0.5"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 20,
+      "left": 240,
+      "attrs": {
+        "color": "blue",
+        "label": "POMODORO"
+      }
+    }
+  ],
+  "connections": [
+    [ "stm32:A10", "$serialMonitor:TX", "green", [] ],
+    [ "stm32:A9", "$serialMonitor:RX", "blue", [] ],
+
+    [ "ldr1:VCC", "stm32:3V3.1", "red", [] ],
+    [ "ldr1:GND", "stm32:GND.1", "black", [] ],
+    [ "ldr1:AO", "stm32:A0", "gold", [] ],
+
+    [ "us1:VCC", "stm32:5V.1", "red", [] ],
+    [ "us1:GND", "stm32:GND.1", "black", [] ],
+    [ "us1:TRIG", "stm32:A4", "orange", [] ],
+    [ "us1:ECHO", "stm32:A1", "cyan", [] ],
+
+    [ "lcd1:VCC", "stm32:5V.1", "red", [] ],
+    [ "lcd1:GND", "stm32:GND.1", "black", [] ],
+    [ "lcd1:SCL", "stm32:B6", "yellow", [] ],
+    [ "lcd1:SDA", "stm32:B7", "purple", [] ],
+
+    [ "stm32:A6", "r_lamp:1", "white", [] ],
+    [ "r_lamp:2", "led_lamp:A", "white", [] ],
+    [ "led_lamp:C", "stm32:GND.2", "black", [] ],
+
+    [ "stm32:B0", "r_green:1", "green", [] ],
+    [ "r_green:2", "led_green:A", "green", [] ],
+    [ "led_green:C", "stm32:GND.2", "black", [] ],
+
+    [ "stm32:B1", "r_red:1", "red", [] ],
+    [ "r_red:2", "led_red:A", "red", [] ],
+    [ "led_red:C", "stm32:GND.2", "black", [] ],
+
+    [ "stm32:B8", "bz1:2", "magenta", [] ],
+    [ "bz1:1", "stm32:GND.3", "black", [] ],
+
+    [ "stm32:B12", "btn1:1.l", "blue", [] ],
+    [ "btn1:2.l", "stm32:GND.3", "black", [] ]
+  ],
+  "serialMonitor": {
+    "display": "terminal",
+    "newline": "lf"
+  },
+  "dependencies": {}
+}
