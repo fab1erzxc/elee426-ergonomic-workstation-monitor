@@ -38,6 +38,16 @@ static HardwareTimer *g_buzzerTimer = nullptr;
 static SensorData_t g_sensors;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
+static LcdRenderCache_t g_lcdCache = { "", "", true };
+
+static void hal_log_first_run(bool *first_run, const char *task_name) {
+    if (*first_run) {
+        *first_run = false;
+        Serial.print("[RUN] task=");
+        Serial.print(task_name);
+        Serial.println(" first iteration");
+    }
+}
 
 /* --- Hardware abstraction helpers --- */
 static void hal_init_gpio_and_buses(void) {
@@ -134,10 +144,7 @@ static void hal_render_lcd(const SystemContext_t *ctx,
  */
 static void Task_SensorAcquire(uint32_t now_ms) {
     static bool first_run = true;
-    if (first_run) {
-        first_run = false;
-        Serial.println("[RUN] task=SensorAcquire first iteration");
-    }
+    hal_log_first_run(&first_run, "SensorAcquire");
 
     uint16_t raw_lux = (uint16_t)analogRead(CFG_PIN_LDR_ADC);
     sensors_update_baseline(&g_sensors, 0U, false, raw_lux, now_ms);
@@ -145,14 +152,12 @@ static void Task_SensorAcquire(uint32_t now_ms) {
 
 /**
  * Slot 2: Period 200 ms | RMS priority Medium (2).
- * Evaluates the FSM step, drives actuators, and logs [EVT] transitions.
+ * Evaluates the FSM step, drives actuators, logs [EVT] transitions, and
+ * refreshes the LCD immediately on state changes.
  */
 static void Task_ControlFSM(uint32_t now_ms) {
     static bool first_run = true;
-    if (first_run) {
-        first_run = false;
-        Serial.println("[RUN] task=ControlFSM first iteration");
-    }
+    hal_log_first_run(&first_run, "ControlFSM");
 
     SystemState_t before_state = g_ctx.state;
     fsm_step(&g_ctx, &g_sensors, now_ms);
@@ -163,28 +168,23 @@ static void Task_ControlFSM(uint32_t now_ms) {
         Serial.print(telemetry_state_name(before_state));
         Serial.print(" -> ");
         Serial.println(telemetry_state_name(g_ctx.state));
+        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
     }
 }
 
 /**
  * Slot 3: Period 500 ms | RMS priority Low (1).
- * Refreshes the 16x2 I2C LCD and emits the 1000 ms UART heartbeat.
+ * Refreshes the 16x2 I2C LCD and emits the time-gated 1000 ms UART heartbeat.
  */
 static void Task_DisplayTelemetry(uint32_t now_ms) {
     static bool first_run = true;
-    static LcdRenderCache_t lcd_cache = { "", "", true };
-    static uint8_t heartbeat_div = 0U;
-    const uint8_t ticks_per_heartbeat =
-        (uint8_t)(UART_HEARTBEAT_PERIOD_MS / TASK_PERIOD_TELEMETRY_MS);
+    static bool uart_started = false;
+    static uint32_t next_uart_ms = 0U;
 
-    if (first_run) {
-        first_run = false;
-        Serial.println("[RUN] task=DisplayTelemetry first iteration");
-    }
+    hal_log_first_run(&first_run, "DisplayTelemetry");
+    hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
 
-    hal_render_lcd(&g_ctx, &g_sensors, &lcd_cache);
-
-    if (heartbeat_div == 0U) {
+    if (!uart_started || (int32_t)(now_ms - next_uart_ms) >= 0) {
         char uart_buf[96];
         int len = telemetry_format_uart_status(uart_buf,
                                                sizeof(uart_buf),
@@ -194,8 +194,13 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
         if (len > 0) {
             Serial.println(uart_buf);
         }
+
+        next_uart_ms = uart_started ? (next_uart_ms + UART_HEARTBEAT_PERIOD_MS) : now_ms;
+        if ((int32_t)(now_ms - next_uart_ms) >= 0) {
+            next_uart_ms = now_ms + UART_HEARTBEAT_PERIOD_MS;
+        }
+        uart_started = true;
     }
-    heartbeat_div = (uint8_t)((heartbeat_div + 1U) % ticks_per_heartbeat);
 }
 
 void setup() {
@@ -204,13 +209,11 @@ void setup() {
 
     hal_init_gpio_and_buses();
 
-    /* RMS order: shortest period first (see scheduler.h contract). */
+    /* Scheduler enforces RMS order (shortest period first). */
     scheduler_init(&g_scheduler);
-    scheduler_add(&g_scheduler, Task_SensorAcquire, TASK_PERIOD_SENSOR_MS);
-    scheduler_add(&g_scheduler, Task_ControlFSM, TASK_PERIOD_CONTROL_MS);
-    scheduler_add(&g_scheduler, Task_DisplayTelemetry, TASK_PERIOD_TELEMETRY_MS);
-
-    if (g_scheduler.task_count != 3U) {
+    if (scheduler_add(&g_scheduler, Task_SensorAcquire, TASK_PERIOD_SENSOR_MS) != 0 ||
+        scheduler_add(&g_scheduler, Task_ControlFSM, TASK_PERIOD_CONTROL_MS) != 0 ||
+        scheduler_add(&g_scheduler, Task_DisplayTelemetry, TASK_PERIOD_TELEMETRY_MS) != 0) {
         Serial.println("[ERR] Failed to register RMS task set");
         for (;;) {
         }
@@ -221,5 +224,5 @@ void setup() {
 
 void loop() {
     /* SysTick-driven millis() time base; deterministic periodic slots. */
-    (void)scheduler_update(&g_scheduler, (uint32_t)millis());
+    scheduler_update(&g_scheduler, (uint32_t)millis());
 }

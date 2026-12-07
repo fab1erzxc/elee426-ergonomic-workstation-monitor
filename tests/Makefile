@@ -1,7 +1,7 @@
 CC := gcc
 CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -I..
 BUILD_DIR := build
-CORE_SRCS := ../fsm.c ../telemetry.c ../sensors.c ../actuators.c ../scheduler.c
+CORE_SRCS := ../fsm.c ../telemetry.c ../sensors.c ../actuators.c
 
 .PHONY: all test clean
 

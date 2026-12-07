@@ -14,4 +14,4 @@ The spec's ideal — preemptive `STM32FreeRTOS` (ARM_CM3) — demonstrably canno
 
 - Single execution context: mutex/queue plumbing is unnecessary; FSM `[EVT]` transition logs are emitted inline from the control slot.
 - The FreeRTOS reference sketch and the assert-trap triage tooling are preserved in git history (commit `3316dbb`) as evidence for the ELEE426 report and defense Q&A — do not "restore" FreeRTOS in `sketch.ino` without reopening this ADR.
-- `millis()` uint32 wraparound (~49.7 days) is not handled by the scheduler; irrelevant for simulator sessions, worth noting for any physical-hardware run.
+- `millis()` uint32 wraparound (~49.7 days) is handled via signed difference `(int32_t)(now_ms - next_run_ms)` in `scheduler.c` (valid for task periods up to `INT32_MAX` ms).

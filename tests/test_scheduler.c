@@ -2,14 +2,14 @@
 #include "config.h"
 #include "scheduler.h"
 
-#define TOTAL_SLOTS 64U
+#define MAX_CALL_HISTORY 64U
 
 typedef struct {
     uint32_t tick_ms;
     uint8_t task_id;
 } CallRecord_t;
 
-static CallRecord_t g_calls[TOTAL_SLOTS];
+static CallRecord_t g_calls[MAX_CALL_HISTORY];
 static uint8_t g_call_count = 0U;
 static uint32_t g_run_counts[3U];
 
@@ -21,7 +21,7 @@ static void reset_recorder(void) {
 }
 
 static void record_call(uint32_t tick_ms, uint8_t task_id) {
-    if (g_call_count < TOTAL_SLOTS) {
+    if (g_call_count < MAX_CALL_HISTORY) {
         g_calls[g_call_count].tick_ms = tick_ms;
         g_calls[g_call_count].task_id = task_id;
         g_call_count++;
@@ -34,27 +34,25 @@ static void task_1(uint32_t now_ms) { record_call(now_ms, 1U); }
 static void task_2(uint32_t now_ms) { record_call(now_ms, 2U); }
 
 static uint8_t count_calls_of(uint8_t task_id) {
-    return g_run_counts[task_id];
+    return (uint8_t)g_run_counts[task_id];
 }
 
-/* RMS order: tasks registered shortest-period-first must execute first
- * whenever both are due at the same update. */
-static int test_scheduler_runs_tasks_in_registration_order_on_first_update(void) {
+/* RMS order: shortest-period task must execute first even when registered
+ * after a slower task. */
+static int test_scheduler_enforces_shortest_period_first_rms_order(void) {
     Scheduler_t sched;
     reset_recorder();
     scheduler_init(&sched);
-    ASSERT_EQ_INT(0, scheduler_add(&sched, task_1, 200U)); /* registered 2nd */
-    ASSERT_EQ_INT(0, scheduler_add(&sched, task_0, 100U)); /* registered 1st by call order below */
-    /* Deliberately register out of RMS order to pin the rule:
-     * execution follows REGISTRATION order, so callers register RMS-sorted. */
-    (void)task_2;
+    ASSERT_EQ_INT(0, scheduler_add(&sched, task_2, 500U));
+    ASSERT_EQ_INT(0, scheduler_add(&sched, task_0, 100U));
+    ASSERT_EQ_INT(0, scheduler_add(&sched, task_1, 200U));
 
     scheduler_update(&sched, 0U);
 
-    ASSERT_EQ_INT(2, g_call_count);
-    /* Registration order is the execution order (callers register RMS-sorted). */
-    ASSERT_EQ_INT(1, g_calls[0].task_id);
-    ASSERT_EQ_INT(0, g_calls[1].task_id);
+    ASSERT_EQ_INT(3, g_call_count);
+    ASSERT_EQ_INT(0, g_calls[0].task_id); /* 100 ms first */
+    ASSERT_EQ_INT(1, g_calls[1].task_id); /* 200 ms second */
+    ASSERT_EQ_INT(2, g_calls[2].task_id); /* 500 ms third */
     return 0;
 }
 
@@ -135,6 +133,39 @@ static int test_scheduler_ignores_updates_between_due_times(void) {
     return 0;
 }
 
+/* Scheduler handles uint32_t millis() wraparound (~49.7 days) cleanly without
+ * stalling or bursting. */
+static int test_scheduler_handles_uint32_wraparound_without_burst_or_stall(void) {
+    Scheduler_t sched;
+    reset_recorder();
+    scheduler_init(&sched);
+    ASSERT_EQ_INT(0, scheduler_add(&sched, task_0, 100U));
+
+    /* Bootstrap near wraparound: 0 -> fast-forward via resync to 0xFFFFFFA0UL. */
+    scheduler_update(&sched, 0U);
+    scheduler_update(&sched, 0x70000000UL);
+    scheduler_update(&sched, 0xE0000000UL);
+    scheduler_update(&sched, 0xFFFFFFA0UL);
+    ASSERT_EQ_INT(4, count_calls_of(0U));
+
+    /* Next due instant wraps around UINT32_MAX: 0xFFFFFFA0 + 100 = 0x00000004. */
+    scheduler_update(&sched, 0xFFFFFFFEUL);
+    ASSERT_EQ_INT(4, count_calls_of(0U));
+
+    scheduler_update(&sched, 0x00000003UL);
+    ASSERT_EQ_INT(4, count_calls_of(0U));
+
+    scheduler_update(&sched, 0x00000004UL);
+    ASSERT_EQ_INT(5, count_calls_of(0U));
+
+    scheduler_update(&sched, 0x00000067UL);
+    ASSERT_EQ_INT(5, count_calls_of(0U));
+
+    scheduler_update(&sched, 0x00000068UL);
+    ASSERT_EQ_INT(6, count_calls_of(0U));
+    return 0;
+}
+
 /* Invalid registrations are loud failures, not silent no-ops; the table
  * fills to SCHEDULER_MAX_TASKS and then refuses further tasks. */
 static int test_scheduler_add_rejects_invalid_arguments(void) {
@@ -154,11 +185,12 @@ static int test_scheduler_add_rejects_invalid_arguments(void) {
 
 int main(void) {
     printf("Running scheduler host tests:\n");
-    RUN_TEST(test_scheduler_runs_tasks_in_registration_order_on_first_update);
+    RUN_TEST(test_scheduler_enforces_shortest_period_first_rms_order);
     RUN_TEST(test_scheduler_100ms_task_fires_only_on_period_boundaries);
     RUN_TEST(test_scheduler_rms_set_interleaves_like_rms_schedule);
     RUN_TEST(test_scheduler_resyncs_after_long_gap_without_burst);
     RUN_TEST(test_scheduler_ignores_updates_between_due_times);
+    RUN_TEST(test_scheduler_handles_uint32_wraparound_without_burst_or_stall);
     RUN_TEST(test_scheduler_add_rejects_invalid_arguments);
     TEST_SUMMARY();
 }
