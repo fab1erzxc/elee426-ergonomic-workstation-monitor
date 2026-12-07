@@ -1,6 +1,79 @@
 #include "telemetry.h"
 #include "config.h"
 #include <stdio.h>
+#include <string.h>
+
+static char ascii_upper(char ch) {
+    if (ch >= 'a' && ch <= 'z') {
+        return (char)(ch - ('a' - 'A'));
+    }
+    return ch;
+}
+
+static bool is_uart_space(char ch) {
+    return (ch == ' ' || ch == '\t');
+}
+
+void telemetry_uart_cmd_init(UartCmdParser_t *parser) {
+    if (parser == NULL) {
+        return;
+    }
+
+    parser->len = 0U;
+    parser->overflow = false;
+    parser->buf[0] = '\0';
+}
+
+UartCommand_t telemetry_uart_cmd_feed_char(UartCmdParser_t *parser, char ch) {
+    static const struct {
+        const char *token;
+        UartCommand_t cmd;
+    } CMD_MAP[] = {
+        { "DEMO",   UART_CMD_DEMO   },
+        { "NORMAL", UART_CMD_NORMAL },
+        { "TOGGLE", UART_CMD_TOGGLE }
+    };
+
+    if (parser == NULL) {
+        return UART_CMD_NONE;
+    }
+
+    if (ch == '\r' || ch == '\n') {
+        bool overflow = parser->overflow;
+        size_t len = parser->len;
+        parser->len = 0U;
+        parser->overflow = false;
+
+        if (overflow || len == 0U) {
+            return UART_CMD_NONE;
+        }
+        while (len > 0U && is_uart_space(parser->buf[len - 1U])) {
+            len--;
+        }
+        parser->buf[len] = '\0';
+
+        for (size_t i = 0U; i < (sizeof(CMD_MAP) / sizeof(CMD_MAP[0])); i++) {
+            if (strcmp(parser->buf, CMD_MAP[i].token) == 0) {
+                return CMD_MAP[i].cmd;
+            }
+        }
+        return UART_CMD_NONE;
+    }
+
+    if (parser->len == 0U && is_uart_space(ch)) {
+        return UART_CMD_NONE;
+    }
+
+    if (!parser->overflow) {
+        if (parser->len < (UART_CMD_BUF_SIZE - 1U)) {
+            parser->buf[parser->len++] = ascii_upper(ch);
+        } else {
+            parser->overflow = true;
+        }
+    }
+
+    return UART_CMD_NONE;
+}
 
 typedef struct {
     const char *uart_name;

@@ -22,11 +22,15 @@ $(BUILD_DIR)/test_posture: test_posture.c $(CORE_SRCS) test_runner.h | $(BUILD_D
 $(BUILD_DIR)/test_lighting: test_lighting.c $(CORE_SRCS) test_runner.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) test_lighting.c $(CORE_SRCS) -o $@
 
-test: $(BUILD_DIR)/test_baseline $(BUILD_DIR)/test_scheduler $(BUILD_DIR)/test_posture $(BUILD_DIR)/test_lighting
+$(BUILD_DIR)/test_pomodoro: test_pomodoro.c $(CORE_SRCS) test_runner.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) test_pomodoro.c $(CORE_SRCS) -o $@
+
+test: $(BUILD_DIR)/test_baseline $(BUILD_DIR)/test_scheduler $(BUILD_DIR)/test_posture $(BUILD_DIR)/test_lighting $(BUILD_DIR)/test_pomodoro
 	./$(BUILD_DIR)/test_baseline
 	./$(BUILD_DIR)/test_scheduler
 	./$(BUILD_DIR)/test_posture
 	./$(BUILD_DIR)/test_lighting
+	./$(BUILD_DIR)/test_pomodoro
 
 clean:
 	rm -rf $(BUILD_DIR)

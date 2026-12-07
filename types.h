@@ -50,6 +50,11 @@ typedef struct {
     uint32_t away_start_ms;
     bool lamp_target_init;
     uint8_t lamp_target_pct;
+    bool timer_tick_init;
+    uint32_t timer_last_tick_ms;
+    uint32_t break_start_ms;
+    bool chime_active;
+    uint32_t chime_start_ms;
     SystemOutputs_t outputs;
 } SystemContext_t;
 

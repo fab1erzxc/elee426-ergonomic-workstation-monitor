@@ -9,6 +9,31 @@
 extern "C" {
 #endif
 
+#define UART_CMD_BUF_SIZE 16U
+
+typedef enum {
+    UART_CMD_NONE = 0,
+    UART_CMD_DEMO,
+    UART_CMD_NORMAL,
+    UART_CMD_TOGGLE
+} UartCommand_t;
+
+typedef struct {
+    char buf[UART_CMD_BUF_SIZE];
+    size_t len;
+    bool overflow;
+} UartCmdParser_t;
+
+/**
+ * Initialize a non-blocking UART command line parser.
+ */
+void telemetry_uart_cmd_init(UartCmdParser_t *parser);
+
+/**
+ * Feed one received UART byte; returns a parsed command on newline, else UART_CMD_NONE.
+ */
+UartCommand_t telemetry_uart_cmd_feed_char(UartCmdParser_t *parser, char ch);
+
 typedef struct {
     char line1[LCD_COLS + 1U];
     char line2[LCD_COLS + 1U];

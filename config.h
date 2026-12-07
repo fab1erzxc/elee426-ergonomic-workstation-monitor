@@ -58,9 +58,18 @@
 #define LAMP_HYSTERESIS_PCT       2U
 #define LAMP_SLEW_STEP_PCT        5U
 
-/* --- Pomodoro initial focus durations --- */
+/* --- Pomodoro timing & button debounce constants --- */
+#define BTN_DEBOUNCE_MS           50U
+#define BTN_LONG_HOLD_MS          1500U
+
 #define WORK_DURATION_DEMO_SEC    25U
 #define WORK_DURATION_NORMAL_SEC  (25U * 60U)
+#define BREAK_DURATION_DEMO_SEC   5U
+#define BREAK_DURATION_NORMAL_SEC (5U * 60U)
+
+#define BREAK_BLINK_PERIOD_MS     1000U
+#define BREAK_BLINK_ON_MS         500U
+#define CHIME_DURATION_MS         400U
 
 /* --- Peripherals --- */
 #define LCD_I2C_ADDR              0x27U

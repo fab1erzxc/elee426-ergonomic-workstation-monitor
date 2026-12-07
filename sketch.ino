@@ -53,9 +53,16 @@ static bool g_usArmed = false;
 static SensorData_t g_sensors;
 static DistanceFilter_t g_distFilter;
 static LuxFilter_t g_luxFilter;
+static ButtonDebouncer_t g_btnDebouncer;
+static UartCmdParser_t g_uartParser;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
+
+static void isr_button_exti(void) {
+    bool pressed = (digitalRead(CFG_PIN_BTN_POMODORO) == LOW);
+    button_isr_edge(&g_btnDebouncer, pressed, (uint32_t)millis());
+}
 
 static void isr_echo_overflow(void) {
     if (g_echoState == ECHO_CAP_WAIT_FALLING) {
@@ -142,7 +149,8 @@ static void hal_init_gpio_and_buses(void) {
     g_echoTimer->resume();
 
     attachInterrupt(digitalPinToInterrupt(CFG_PIN_US_ECHO), isr_echo_exti, CHANGE);
-    Serial.println("[BOOT] 04 timers-ok (PWM + TIM2/EXTI1 echo)");
+    attachInterrupt(digitalPinToInterrupt(CFG_PIN_BTN_POMODORO), isr_button_exti, CHANGE);
+    Serial.println("[BOOT] 04 timers-ok (PWM + TIM2/EXTI1 echo + EXTI12 btn)");
 }
 
 static void hal_trigger_ultrasonic(void) {
@@ -250,7 +258,17 @@ static void Task_ControlFSM(uint32_t now_ms) {
     static bool first_run = true;
     hal_log_first_run(&first_run, "ControlFSM");
 
+    noInterrupts();
+    ButtonEvent_t btn_evt = button_poll(&g_btnDebouncer, now_ms);
+    interrupts();
+
     SystemState_t before_state = g_ctx.state;
+    if (btn_evt != BTN_EVENT_NONE) {
+        fsm_handle_button(&g_ctx, btn_evt, now_ms);
+        Serial.print("[EVT] BTN: ");
+        Serial.println((btn_evt == BTN_EVENT_LONG_HOLD) ? "LONG_HOLD (reset)" : "SHORT_PRESS");
+    }
+
     fsm_step(&g_ctx, &g_sensors, now_ms);
     hal_apply_outputs(&g_ctx.outputs);
 
@@ -260,12 +278,30 @@ static void Task_ControlFSM(uint32_t now_ms) {
         Serial.print(" -> ");
         Serial.println(telemetry_state_name(g_ctx.state));
         hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+    } else if (btn_evt != BTN_EVENT_NONE) {
+        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+    }
+}
+
+static void hal_poll_uart_commands(void) {
+    for (uint8_t i = 0U; i < 64U && Serial.available() > 0; i++) {
+        char ch = (char)Serial.read();
+        UartCommand_t cmd = telemetry_uart_cmd_feed_char(&g_uartParser, ch);
+        if (cmd != UART_CMD_NONE) {
+            bool next_demo = (cmd == UART_CMD_DEMO) ? true :
+                             (cmd == UART_CMD_NORMAL) ? false : !g_ctx.demo_mode;
+            fsm_set_demo_mode(&g_ctx, next_demo);
+            Serial.print("[EVT] MODE=");
+            Serial.println(g_ctx.demo_mode ? "DEMO" : "NORMAL");
+            hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+        }
     }
 }
 
 /**
  * Slot 3: Period 500 ms | RMS priority Low (1).
- * Refreshes the 16x2 I2C LCD and emits the time-gated 1000 ms UART heartbeat.
+ * Refreshes the 16x2 I2C LCD, polls non-blocking UART commands, and emits
+ * the time-gated 1000 ms UART heartbeat.
  */
 static void Task_DisplayTelemetry(uint32_t now_ms) {
     static bool first_run = true;
@@ -273,6 +309,7 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
     static uint32_t next_uart_ms = 0U;
 
     hal_log_first_run(&first_run, "DisplayTelemetry");
+    hal_poll_uart_commands();
     hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
 
     if (!uart_started || (int32_t)(now_ms - next_uart_ms) >= 0) {
@@ -298,6 +335,8 @@ void setup() {
     sensors_init_sample(&g_sensors);
     sensors_filter_init(&g_distFilter);
     sensors_lux_filter_init(&g_luxFilter);
+    button_init(&g_btnDebouncer);
+    telemetry_uart_cmd_init(&g_uartParser);
     fsm_init(&g_ctx, (DEMO_MODE != 0));
 
     hal_init_gpio_and_buses();
