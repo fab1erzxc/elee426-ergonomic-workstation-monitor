@@ -36,11 +36,9 @@
 #define TASK_PRIO_CONTROL         2U
 #define TASK_PRIO_TELEMETRY       1U
 
-/* --- Pomodoro focus/break durations --- */
+/* --- Pomodoro initial focus durations --- */
 #define WORK_DURATION_DEMO_SEC    25U
-#define BREAK_DURATION_DEMO_SEC   5U
 #define WORK_DURATION_NORMAL_SEC  (25U * 60U)
-#define BREAK_DURATION_NORMAL_SEC (5U * 60U)
 
 /* --- Peripherals --- */
 #define LCD_I2C_ADDR              0x27U

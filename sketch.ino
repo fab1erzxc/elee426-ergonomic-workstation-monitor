@@ -73,44 +73,51 @@ static void hal_apply_outputs(const SystemOutputs_t *out) {
     }
 }
 
+typedef struct {
+    char line1[LCD_COLS + 1U];
+    char line2[LCD_COLS + 1U];
+    bool backlight;
+} LcdRenderCache_t;
+
+static bool hal_read_snapshot(SensorData_t *sensors_out, SystemContext_t *ctx_out) {
+    if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return false;
+    }
+    *sensors_out = g_sharedSensors;
+    *ctx_out = g_sharedContext;
+    xSemaphoreGive(g_stateMutex);
+    return true;
+}
+
+static void hal_lcd_write_row(uint8_t row, const char *text, char *cached) {
+    if (strncmp(text, cached, LCD_COLS) != 0) {
+        g_lcd.setCursor(0, row);
+        g_lcd.print(text);
+        memcpy(cached, text, LCD_COLS + 1U);
+    }
+}
+
 static void hal_render_lcd(const SystemContext_t *ctx,
                            const SensorData_t *sensors,
-                           char *prev_line1,
-                           char *prev_line2,
-                           bool *prev_backlight) {
+                           LcdRenderCache_t *cache) {
     char line1[LCD_COLS + 1U];
     char line2[LCD_COLS + 1U];
 
-    if (telemetry_format_lcd(line1,
-                             line2,
-                             sizeof(line1),
-                             ctx->state,
-                             ctx->timer_remaining_sec,
-                             sensors->distance_cm,
-                             ctx->outputs.lamp_pwm_pct) != 0) {
+    if (telemetry_format_lcd(line1, line2, sizeof(line1), ctx, sensors) != 0) {
         return;
     }
 
-    if (ctx->outputs.lcd_backlight != *prev_backlight) {
+    if (ctx->outputs.lcd_backlight != cache->backlight) {
         if (ctx->outputs.lcd_backlight) {
             g_lcd.backlight();
         } else {
             g_lcd.noBacklight();
         }
-        *prev_backlight = ctx->outputs.lcd_backlight;
+        cache->backlight = ctx->outputs.lcd_backlight;
     }
 
-    if (strncmp(line1, prev_line1, LCD_COLS) != 0) {
-        g_lcd.setCursor(0, 0);
-        g_lcd.print(line1);
-        memcpy(prev_line1, line1, sizeof(line1));
-    }
-
-    if (strncmp(line2, prev_line2, LCD_COLS) != 0) {
-        g_lcd.setCursor(0, 1);
-        g_lcd.print(line2);
-        memcpy(prev_line2, line2, sizeof(line2));
-    }
+    hal_lcd_write_row(0U, line1, cache->line1);
+    hal_lcd_write_row(1U, line2, cache->line2);
 }
 
 /* --- Rate Monotonic FreeRTOS tasks --- */
@@ -149,33 +156,24 @@ static void Task_ControlFSM(void *pvParameters) {
     for (;;) {
         SensorData_t sensor_snap;
         SystemContext_t ctx_snap;
-        bool has_snap = false;
 
-        if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
-            sensor_snap = g_sharedSensors;
-            ctx_snap = g_sharedContext;
-            xSemaphoreGive(g_stateMutex);
-            has_snap = true;
-        }
-
-        if (has_snap) {
+        if (hal_read_snapshot(&sensor_snap, &ctx_snap)) {
             uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
             SystemState_t before_state = ctx_snap.state;
 
             fsm_step(&ctx_snap, &sensor_snap, now_ms);
-            hal_apply_outputs(&ctx_snap.outputs);
 
-            if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(15)) == pdTRUE) {
+            if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
                 g_sharedContext = ctx_snap;
                 xSemaphoreGive(g_stateMutex);
             }
 
+            hal_apply_outputs(&ctx_snap.outputs);
+
             if (ctx_snap.state != before_state && g_eventQueue != nullptr) {
                 FsmEvent_t evt;
-                evt.timestamp_ms = now_ms;
                 evt.from_state = before_state;
                 evt.to_state = ctx_snap.state;
-                evt.tag[0] = '\0';
                 xQueueSend(g_eventQueue, &evt, 0);
             }
         }
@@ -192,12 +190,10 @@ static void Task_DisplayTelemetry(void *pvParameters) {
     (void)pvParameters;
     TickType_t last_wake = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(TASK_PERIOD_TELEMETRY_MS);
+    const uint8_t ticks_per_heartbeat = (uint8_t)(UART_HEARTBEAT_PERIOD_MS / TASK_PERIOD_TELEMETRY_MS);
 
-    char prev_line1[LCD_COLS + 1U] = "";
-    char prev_line2[LCD_COLS + 1U] = "";
-    bool prev_backlight = true;
-    uint32_t last_uart_ms = 0U;
-    bool first_heartbeat = true;
+    LcdRenderCache_t lcd_cache = { "", "", true };
+    uint8_t heartbeat_div = 0U;
 
     for (;;) {
         FsmEvent_t evt;
@@ -210,35 +206,22 @@ static void Task_DisplayTelemetry(void *pvParameters) {
 
         SensorData_t sensor_snap;
         SystemContext_t ctx_snap;
-        bool has_snap = false;
+        if (hal_read_snapshot(&sensor_snap, &ctx_snap)) {
+            hal_render_lcd(&ctx_snap, &sensor_snap, &lcd_cache);
 
-        if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-            sensor_snap = g_sharedSensors;
-            ctx_snap = g_sharedContext;
-            xSemaphoreGive(g_stateMutex);
-            has_snap = true;
-        }
-
-        if (has_snap) {
-            hal_render_lcd(&ctx_snap, &sensor_snap, prev_line1, prev_line2, &prev_backlight);
-
-            uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
-            if (first_heartbeat || (uint32_t)(now_ms - last_uart_ms) >= UART_HEARTBEAT_PERIOD_MS) {
+            if (heartbeat_div == 0U) {
+                uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
                 char uart_buf[96];
                 int len = telemetry_format_uart_status(uart_buf,
                                                        sizeof(uart_buf),
                                                        now_ms,
-                                                       ctx_snap.state,
-                                                       sensor_snap.distance_cm,
-                                                       sensor_snap.lux_adc,
-                                                       ctx_snap.outputs.lamp_pwm_pct,
-                                                       ctx_snap.timer_remaining_sec);
+                                                       &ctx_snap,
+                                                       &sensor_snap);
                 if (len > 0) {
                     Serial.println(uart_buf);
                 }
-                last_uart_ms = now_ms;
-                first_heartbeat = false;
             }
+            heartbeat_div = (uint8_t)((heartbeat_div + 1U) % ticks_per_heartbeat);
         }
 
         vTaskDelayUntil(&last_wake, period);
@@ -285,7 +268,6 @@ void setup() {
         }
     }
 
-    Serial.println("[BOOT] Ergonomic Workstation Monitor starting FreeRTOS RMS scheduler");
     vTaskStartScheduler();
 
     Serial.println("[ERR] FreeRTOS scheduler exited unexpectedly");

@@ -27,9 +27,6 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
     }
 
     if (ctx->state == STATE_IDLE) {
-        ctx->outputs.green_led = true;
-        ctx->outputs.red_led = false;
-        ctx->outputs.buzzer_active = false;
-        ctx->outputs.lcd_backlight = true;
+        actuators_init_outputs(&ctx->outputs);
     }
 }

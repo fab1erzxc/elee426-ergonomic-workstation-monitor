@@ -21,11 +21,8 @@ const char *telemetry_state_name(SystemState_t state);
 int telemetry_format_uart_status(char *buf,
                                  size_t buf_size,
                                  uint32_t tick_ms,
-                                 SystemState_t state,
-                                 uint16_t dist_cm,
-                                 uint16_t lux_adc,
-                                 uint8_t pwm_pct,
-                                 uint32_t timer_sec);
+                                 const SystemContext_t *ctx,
+                                 const SensorData_t *sensors);
 
 /**
  * Format the two 16-character LCD rows (requires line_size >= 17).
@@ -34,10 +31,8 @@ int telemetry_format_uart_status(char *buf,
 int telemetry_format_lcd(char *line1,
                          char *line2,
                          size_t line_size,
-                         SystemState_t state,
-                         uint32_t timer_sec,
-                         uint16_t dist_cm,
-                         uint8_t pwm_pct);
+                         const SystemContext_t *ctx,
+                         const SensorData_t *sensors);
 
 #ifdef __cplusplus
 }

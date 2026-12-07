@@ -27,7 +27,11 @@ static int test_fsm_initializes_to_idle_with_liveness_outputs(void) {
 
 static int test_telemetry_formats_idle_uart_heartbeat(void) {
     char buf[128];
-    int len = telemetry_format_uart_status(buf, sizeof(buf), 1000U, STATE_IDLE, 62U, 2048U, 0U, 25U);
+    SystemContext_t ctx;
+    SensorData_t sensors = { .distance_cm = 62U, .lux_adc = 2048U, .timestamp_ms = 1000U, .distance_valid = true };
+
+    fsm_init(&ctx, true);
+    int len = telemetry_format_uart_status(buf, sizeof(buf), 1000U, &ctx, &sensors);
 
     ASSERT_TRUE(len > 0);
     ASSERT_EQ_STR("TICK=1000,STATE=IDLE,DIST=62,LUX_ADC=2048,PWM=0,TMR=25", buf);
@@ -37,7 +41,11 @@ static int test_telemetry_formats_idle_uart_heartbeat(void) {
 static int test_telemetry_formats_initial_idle_lcd_lines(void) {
     char line1[17];
     char line2[17];
-    int rc = telemetry_format_lcd(line1, line2, sizeof(line1), STATE_IDLE, 25U, 62U, 0U);
+    SystemContext_t ctx;
+    SensorData_t sensors = { .distance_cm = 62U, .lux_adc = 2048U, .timestamp_ms = 0U, .distance_valid = true };
+
+    fsm_init(&ctx, true);
+    int rc = telemetry_format_lcd(line1, line2, sizeof(line1), &ctx, &sensors);
 
     ASSERT_EQ_INT(0, rc);
     ASSERT_EQ_STR("IDLE     00:25  ", line1);

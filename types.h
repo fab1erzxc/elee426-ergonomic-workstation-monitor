@@ -40,10 +40,8 @@ typedef struct {
 } SystemContext_t;
 
 typedef struct {
-    uint32_t timestamp_ms;
     SystemState_t from_state;
     SystemState_t to_state;
-    char tag[32];
 } FsmEvent_t;
 
 #ifdef __cplusplus
