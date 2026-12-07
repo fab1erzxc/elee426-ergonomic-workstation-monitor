@@ -4,13 +4,13 @@
 
 **Blocked by:** 01 — Wokwi Circuit, FreeRTOS Skeleton & Live Heartbeat Telemetry
 
-**Status:** ready-for-human (implemented & host-verified; pending one Wokwi runtime verification run)
+**Status:** resolved (2026-12-08 — verified live in Wokwi)
 
-- [ ] 12-bit `ADC1_IN0` (`PA0`) reads photoresistor analog voltage every 100 ms and smooths values with a 5-point moving average or EMA filter
-- [ ] Inverse brightness mapping drives `0%` PWM in bright light and `100%` PWM in darkness onto `TIM3_CH1` (`PA6`)
-- [ ] Target duty cycle applies a ±2% hysteresis deadband so minor ADC jitter does not fluctuate output
-- [ ] Slew-rate limiter changes applied PWM by at most ±5% per 200 ms control step across all awake states
-- [ ] LCD displays current lamp percentage (`L:XXX%`) and UART logs both `LUX_ADC` and `PWM`; host tests verify inverse mapping, deadband stability, and slew clamping
+- [x] 12-bit `ADC1_IN0` (`PA0`) reads photoresistor analog voltage every 100 ms and smooths values with a 5-point moving average or EMA filter
+- [x] Inverse brightness mapping drives `0%` PWM in bright light and `100%` PWM in darkness onto `TIM3_CH1` (`PA6`)
+- [x] Target duty cycle applies a ±2% hysteresis deadband so minor ADC jitter does not fluctuate output
+- [x] Slew-rate limiter changes applied PWM by at most ±5% per 200 ms control step across all awake states
+- [x] LCD displays current lamp percentage (`L:XXX%`) and UART logs both `LUX_ADC` and `PWM`; host tests verify inverse mapping, deadband stability, and slew clamping
 
 ## Comments
 
@@ -24,3 +24,4 @@
     1. Default Wokwi lighting (`500 lux`, `LUX_ADC ≈ 1001`) → `PWM` ramps smoothly `0 -> 5 -> ... -> 24%`, LCD shows `L:024%`, white `led_lamp` dimly lit.
     2. Drag `ldr1` slider to dark (`0.1–1 lux`) → `LUX_ADC` rises toward `4000+`, `PWM` ramps up in `5%` steps per `200 ms` to `100%` (`L:100%`).
     3. Drag `ldr1` slider to bright (`10,000–100,000 lux`) → `LUX_ADC` drops `< 60`, `PWM` ramps down smoothly to `0%` (`L:000%`), `led_lamp` turns off.
+- **2026-12-08 (User verification run — TICKET CLOSED):** Live Wokwi run confirmed `LUX_ADC=1001 → PWM=5→24`, dark `LUX_ADC=4063 → PWM=44→69→94→100` (exact 5%/200 ms slew), bright `LUX_ADC=32 → PWM=80→55→30→5→0`, mid `1560 → 39`, `399 → 9`, with LCD/lamp updates confirmed by user. **Status: resolved**.

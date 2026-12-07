@@ -6,7 +6,7 @@
 
 **Status:** ready-for-human (implemented & host-verified; pending one Wokwi runtime verification run)
 
-- [ ] Ultrasonic echo pulse width is captured non-blockingly via hardware timer Input Capture (`TIM2_CH2` on `PA1`) with only a 10 us trigger pulse (`PA4`)
+- [ ] Ultrasonic echo pulse width is captured non-blockingly via `EXTI1` (`PA1`) + hardware `TIM2` 1 MHz counter (Wokwi fallback from `TIM2_CH2` IC per `docs/adr/0002`) with only a ~10 us trigger pulse (`PA4`)
 - [ ] Median-3 filter rejects single outlier spikes and isolated echo timeouts; sustained timeouts map to the away condition
 - [ ] Distance `45–110 cm` and neutral hysteresis `110–120 cm` reset grace/away counters and keep the green LED lit
 - [ ] Continuous distance `< 45 cm` exceeding `T_POSTURE_GRACE` saves `prev_state` and transitions `IDLE` or `WORK_FOCUS` to `POSTURE_WARNING`, lighting the red LED, turning off the green LED, sounding a short double-beep every 5 s via `TIM4_CH3` PWM (`PB8`), and logging `[EVT]` over UART
@@ -30,3 +30,6 @@
     2. Move `us1` to `30 cm` → wait `3 s` (`DEMO_MODE=1`) → verify `[EVT] FSM: IDLE -> POSTURE_WARNING`, LCD `POSTURE! 00:25 / D:030cm`, red LED on / green off, and double-beep every 5 s on `bz1`.
     3. Move `us1` to `115 cm` (neutral hysteresis) → verify immediate `[EVT] FSM: POSTURE_WARNING -> IDLE`, green LED back on, buzzer off, LCD `IDLE 00:25 / D:115cm`.
     4. Move `us1` to `150 cm` (or out of range) → verify `D:150cm` (or `D:000cm` on sustained timeout) without triggering `POSTURE_WARNING`.
+- **2026-12-08 (User probe + Agent — `TIM2_CH2` IC limitation confirmed in Wokwi, switched to `EXTI1` + `TIM2->CNT`, see `docs/adr/0002`):**
+  - Live probe returned `sw_high=1 sw_fall=1 sw_us=23532 cap_irq=0 tim_cnt=30426 tim_sr=0x0 tim_ccer=0x10 tim_dier=0x5`: Wokwi Blue Pill does not emulate `TIM2` Input Capture `CC2IF` latching from `PA1`, while `us1` and `TIM2->CNT` (1 MHz) work cleanly.
+  - Switched `sketch.ino` to `EXTI1` (`CHANGE` on `PA1`) timestamping `TIM2->CNT` (`1 µs/tick`) with `isr_echo_overflow` wraparound protection (per `PRD.md` `Timer/EXTI` option and `docs/adr/0002-exti-plus-tim2-echo-capture.md`). Ready for live Ticket 02 verification run.

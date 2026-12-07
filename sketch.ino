@@ -34,7 +34,7 @@ static HardwareTimer *g_lampTimer = nullptr;
 static HardwareTimer *g_buzzerTimer = nullptr;
 static HardwareTimer *g_echoTimer = nullptr;
 
-/* --- Ultrasonic TIM2_CH2 (PA1) non-blocking input capture state --- */
+/* --- Ultrasonic EXTI1 (PA1) + TIM2 1 MHz counter non-blocking capture --- */
 typedef enum {
     ECHO_CAP_IDLE = 0,
     ECHO_CAP_WAIT_RISING,
@@ -57,39 +57,32 @@ static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
 
-static inline void hal_echo_reset_rising(EchoCaptureState_t next_state) {
-    g_echoState = next_state;
-    LL_TIM_IC_SetPolarity(TIM2, LL_TIM_CHANNEL_CH2, LL_TIM_IC_POLARITY_RISING);
-    LL_TIM_ClearFlag_CC2(TIM2);
-}
-
 static void isr_echo_overflow(void) {
     if (g_echoState == ECHO_CAP_WAIT_FALLING) {
         g_echoOverflows++;
         if (g_echoOverflows > 1U) {
             /* Echo stayed high > 65 ms; abort so counter wrap cannot spoof a pulse. */
-            hal_echo_reset_rising(ECHO_CAP_IDLE);
+            g_echoState = ECHO_CAP_IDLE;
         }
     }
 }
 
-static void isr_echo_capture(void) {
-    uint16_t cap = (uint16_t)g_echoTimer->getCaptureCompare(2, TICK_COMPARE_FORMAT);
+static void isr_echo_exti(void) {
+    uint16_t cnt = (uint16_t)TIM2->CNT;
+    bool pin_high = (digitalRead(CFG_PIN_US_ECHO) == HIGH);
 
-    if (g_echoState == ECHO_CAP_WAIT_RISING) {
-        g_echoRiseTicks = cap;
+    if (pin_high && g_echoState == ECHO_CAP_WAIT_RISING) {
+        g_echoRiseTicks = cnt;
         g_echoOverflows = 0U;
         g_echoState = ECHO_CAP_WAIT_FALLING;
-        LL_TIM_IC_SetPolarity(TIM2, LL_TIM_CHANNEL_CH2, LL_TIM_IC_POLARITY_FALLING);
-        LL_TIM_ClearFlag_CC2(TIM2);
-    } else if (g_echoState == ECHO_CAP_WAIT_FALLING) {
+    } else if (!pin_high && g_echoState == ECHO_CAP_WAIT_FALLING) {
         bool wrapped_over_65ms = (g_echoOverflows > 1U) ||
-                                 (g_echoOverflows == 1U && cap >= g_echoRiseTicks);
+                                 (g_echoOverflows == 1U && cnt >= g_echoRiseTicks);
         if (!wrapped_over_65ms) {
-            g_echoPulseUs = (uint16_t)(cap - g_echoRiseTicks);
+            g_echoPulseUs = (uint16_t)(cnt - g_echoRiseTicks);
             g_echoReady = true;
         }
-        hal_echo_reset_rising(ECHO_CAP_DONE);
+        g_echoState = ECHO_CAP_DONE;
     }
 }
 
@@ -145,11 +138,11 @@ static void hal_init_gpio_and_buses(void) {
         g_echoTimer->setPrescaleFactor(prescaler);
     }
     g_echoTimer->setOverflow(0x10000UL, TICK_FORMAT);
-    g_echoTimer->setMode(2, TIMER_INPUT_CAPTURE_RISING, CFG_PIN_US_ECHO);
     g_echoTimer->attachInterrupt(isr_echo_overflow);
-    g_echoTimer->attachInterrupt(2, isr_echo_capture);
     g_echoTimer->resume();
-    Serial.println("[BOOT] 04 timers-ok (PWM + TIM2_CH2 IC)");
+
+    attachInterrupt(digitalPinToInterrupt(CFG_PIN_US_ECHO), isr_echo_exti, CHANGE);
+    Serial.println("[BOOT] 04 timers-ok (PWM + TIM2/EXTI1 echo)");
 }
 
 static void hal_trigger_ultrasonic(void) {
@@ -157,11 +150,11 @@ static void hal_trigger_ultrasonic(void) {
     g_echoReady = false;
     g_echoPulseUs = 0U;
     g_echoOverflows = 0U;
-    hal_echo_reset_rising(ECHO_CAP_WAIT_RISING);
+    g_echoState = ECHO_CAP_WAIT_RISING;
     interrupts();
 
     digitalWrite(CFG_PIN_US_TRIG, HIGH);
-    delayMicroseconds(10);
+    delayMicroseconds(12);
     digitalWrite(CFG_PIN_US_TRIG, LOW);
 }
 
