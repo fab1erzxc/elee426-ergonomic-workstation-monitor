@@ -16,13 +16,32 @@
  * kernel assert (e.g. the NVIC priority-bit probe in ARM_CM3 port.c:302 run
  * from xPortStartScheduler) would hang the firmware with no UART output.
  * The trap below prints `[ASSERT] <file>:<line>` using polled USART1 register
- * writes, which work even with interrupts disabled or before Serial.begin().
+ * writes, which work even with interrupts masked inside critical sections.
+ * (setup() always runs Serial.begin() before any kernel call, so the USART
+ * peripheral is already clocked and PA9 is already in AF mode when the trap
+ * fires; the register init below is a defensive fallback for that path.)
  * It logs and CONTINUES so one Wokwi run either boots or names the failing
  * check; it halts after 8 reports to avoid log spam.
  * ------------------------------------------------------------------------ */
 #define ASSERT_REPORT_LIMIT 8U
 
 static volatile uint8_t g_assertReports = 0U;
+
+/* Polled single-byte output: waits TXE then writes DR. HAL-free and
+ * interrupt-free, so it works inside critical sections. */
+static void usart1_trap_putc(char c) {
+    volatile uint32_t *usart_sr = (volatile uint32_t *)0x40013800UL;
+    volatile uint32_t *usart_dr = (volatile uint32_t *)0x40013804UL;
+    while ((*usart_sr & (1UL << 7)) == 0UL) { /* Wait TXE */
+    }
+    *usart_dr = (uint32_t)(uint8_t)c;
+}
+
+static void usart1_trap_puts(const char *text) {
+    while (*text != '\0') {
+        usart1_trap_putc(*text++);
+    }
+}
 
 extern "C" void freertos_assert_trap(const char *file, int line) {
     if (g_assertReports >= ASSERT_REPORT_LIMIT) {
@@ -32,39 +51,24 @@ extern "C" void freertos_assert_trap(const char *file, int line) {
     }
     g_assertReports++;
 
-    /* Make sure USART1 is clocked and enabled even when called pre-Serial.begin().
-     * RCC base 0x40021000, APB2EN at +0x18, USART1EN = bit 14.
-     * USART1 base 0x40013800: SR +0x00, DR +0x04, BRR +0x08, CR1 +0x0C. */
+    /* Defensive fallback init for a cold USART1 (see comment above: setup()
+     * normally reaches here first via Serial.begin()). RCC base 0x40021000,
+     * APB2EN at +0x18, USART1EN = bit 14. USART1 base 0x40013800:
+     * SR +0x00, DR +0x04, BRR +0x08, CR1 +0x0C. */
     volatile uint32_t *rcc_apb2en = (volatile uint32_t *)0x40021018UL;
-    volatile uint32_t *usart_sr   = (volatile uint32_t *)0x40013800UL;
-    volatile uint32_t *usart_dr   = (volatile uint32_t *)0x40013804UL;
     volatile uint32_t *usart_brr  = (volatile uint32_t *)0x40013808UL;
     volatile uint32_t *usart_cr1  = (volatile uint32_t *)0x4001380CUL;
 
     if ((*rcc_apb2en & (1UL << 14)) == 0UL) {
         *rcc_apb2en |= (1UL << 14);              /* Enable USART1 clock */
-        *usart_brr = 0x271UL;                    /* 72 MHz / 115200 baud */
+        *usart_brr = 0x271UL;                    /* 72 MHz PCLK2 / 16 / UART_BAUD_RATE (115200) */
         *usart_cr1 = (1UL << 13) | (1UL << 3);   /* UE | TE */
     }
 
-    const char *text = "[ASSERT] ";
-    while (*text != '\0') {
-        while ((*usart_sr & (1UL << 7)) == 0UL) { /* Wait TXE */
-        }
-        *usart_dr = (uint32_t)(uint8_t)*text++;
-    }
-    while (*file != '\0') {
-        while ((*usart_sr & (1UL << 7)) == 0UL) {
-        }
-        *usart_dr = (uint32_t)(uint8_t)*file++;
-    }
-    while ((*usart_sr & (1UL << 7)) == 0UL) {
-    }
-    *usart_dr = (uint32_t)':';
+    usart1_trap_puts("[ASSERT] ");
+    usart1_trap_puts(file);
+    usart1_trap_putc(':');
 
-    if (line < 0) {
-        line = -line;
-    }
     char digits[12];
     int idx = 0;
     do {
@@ -72,16 +76,10 @@ extern "C" void freertos_assert_trap(const char *file, int line) {
         line /= 10;
     } while (line > 0 && idx < (int)(sizeof(digits) - 1U));
     while (idx > 0) {
-        while ((*usart_sr & (1UL << 7)) == 0UL) {
-        }
-        *usart_dr = (uint32_t)(uint8_t)digits[--idx];
+        usart1_trap_putc(digits[--idx]);
     }
-    while ((*usart_sr & (1UL << 7)) == 0UL) {
-    }
-    *usart_dr = (uint32_t)'\r';
-    while ((*usart_sr & (1UL << 7)) == 0UL) {
-    }
-    *usart_dr = (uint32_t)'\n';
+    usart1_trap_putc('\r');
+    usart1_trap_putc('\n');
 }
 
 /* Kernel hooks enabled by STM32FreeRTOSConfig.h: report the failing task

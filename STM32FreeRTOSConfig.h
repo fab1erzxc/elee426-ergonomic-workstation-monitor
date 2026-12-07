@@ -15,7 +15,8 @@
  *    runs, so LCD text stays blank and Serial stays quiet.
  *  - This override makes every kernel assert VISIBLE: it prints
  *    `[ASSERT] <file>:<line>` over polled USART1 register writes (works even
- *    with interrupts disabled or before Serial.begin) and then continues, so
+ *    with interrupts masked inside critical sections; setup() always runs
+ *    Serial.begin before any kernel call) and then continues, so
  *    a single Wokwi run either boots or names the failing check. Assertion
  *    failures are expected to be Wokwi-emulator-specific (BASEPRI/NVIC probe
  *    quirks); see the ELEE426 report for the documented limitation.
@@ -28,8 +29,8 @@
  * Update this copy consciously when bumping the library version.
  */
 
-#ifndef _STM32FREERTOS_CONFIG_SKETCH_H
-#define _STM32FREERTOS_CONFIG_SKETCH_H
+#ifndef STM32_FREERTOS_CONFIG_SKETCH_H
+#define STM32_FREERTOS_CONFIG_SKETCH_H
 
 /*-----------------------------------------------------------
  * Application specific definitions.
@@ -126,11 +127,13 @@ extern char _Min_Stack_Size; /* Defined in the linker script */
 #define configIDLE_SHOULD_YIELD           1
 #define configUSE_MUTEXES                 1
 #define configQUEUE_REGISTRY_SIZE         8
+/* --- BEGIN TRIAGE CHANGES (ticket 01) ---------------------------------- */
 /* Triage: catch task stack overflows and report the task name over UART. */
 #define configCHECK_FOR_STACK_OVERFLOW    2
 #define configUSE_RECURSIVE_MUTEXES       1
 /* Triage: catch FreeRTOS heap exhaustion and report it over UART. */
 #define configUSE_MALLOC_FAILED_HOOK      1
+/* --- END TRIAGE CHANGES (ticket 01) ------------------------------------- */
 #define configUSE_APPLICATION_TASK_TAG    0
 #define configUSE_COUNTING_SEMAPHORES     1
 #define configGENERATE_RUN_TIME_STATS     0
@@ -214,13 +217,14 @@ to all Cortex-M ports, and do not rely on any particular library functions. */
 See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY  ( configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS) )
 
-/*
+/* --- BEGIN TRIAGE CHANGES (ticket 01) -----------------------------------
  * Triage assert: instead of the stock silent infinite loop, print
  * `[ASSERT] <file>:<line>` through the interrupt-free polled UART trap and
  * keep running so a single simulation run either boots or names the failing
  * kernel check. The trap halts after 8 reports to avoid log spam.
- */
+ * ------------------------------------------------------------------------ */
 #define configASSERT( x ) do { if( ( x ) == 0 ) { extern void freertos_assert_trap( const char * file, int line ); freertos_assert_trap( __FILE__, ( int ) __LINE__ ); } } while( 0 )
+/* --- END TRIAGE CHANGES (ticket 01) ------------------------------------- */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS
    standard names. */
@@ -235,4 +239,4 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
  */
 /* #define xPortSysTickHandler SysTick_Handler */
 
-#endif /* _STM32FREERTOS_CONFIG_SKETCH_H */
+#endif /* STM32_FREERTOS_CONFIG_SKETCH_H */
