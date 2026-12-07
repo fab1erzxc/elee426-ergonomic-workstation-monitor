@@ -39,6 +39,42 @@ void sensors_filter_init(DistanceFilter_t *filter) {
     filter->count = 0U;
 }
 
+static uint16_t clamp_adc(uint16_t raw_lux_adc) {
+    return (raw_lux_adc > ADC_MAX_VALUE) ? ADC_MAX_VALUE : raw_lux_adc;
+}
+
+void sensors_lux_filter_init(LuxFilter_t *filter) {
+    if (filter == NULL) {
+        return;
+    }
+
+    for (uint8_t i = 0U; i < SENSOR_LUX_WINDOW; i++) {
+        filter->samples[i] = 0U;
+    }
+    filter->sum = 0U;
+    filter->index = 0U;
+    filter->count = 0U;
+}
+
+uint16_t sensors_lux_filter_push(LuxFilter_t *filter, uint16_t raw_lux_adc) {
+    uint16_t clamped = clamp_adc(raw_lux_adc);
+    if (filter == NULL) {
+        return clamped;
+    }
+
+    if (filter->count < SENSOR_LUX_WINDOW) {
+        filter->count++;
+    } else {
+        filter->sum -= filter->samples[filter->index];
+    }
+
+    filter->samples[filter->index] = clamped;
+    filter->sum += clamped;
+    filter->index = (uint8_t)((filter->index + 1U) % SENSOR_LUX_WINDOW);
+
+    return (uint16_t)(filter->sum / filter->count);
+}
+
 bool sensors_pulse_us_to_cm(uint32_t pulse_us, uint16_t *dist_cm_out) {
     if (dist_cm_out == NULL || pulse_us < US_ECHO_MIN_US || pulse_us > US_ECHO_MAX_US) {
         return false;
@@ -99,6 +135,6 @@ void sensors_update_baseline(SensorData_t *out,
 
     out->distance_cm = raw_dist_cm;
     out->distance_valid = dist_valid;
-    out->lux_adc = (raw_lux_adc > ADC_MAX_VALUE) ? ADC_MAX_VALUE : raw_lux_adc;
+    out->lux_adc = clamp_adc(raw_lux_adc);
     out->timestamp_ms = now_ms;
 }

@@ -107,7 +107,7 @@ static SensorData_t make_sensor_sample(uint16_t dist_cm, bool valid, uint32_t no
     SensorData_t s;
     s.distance_cm = dist_cm;
     s.distance_valid = valid;
-    s.lux_adc = 1000U;
+    s.lux_adc = 0U;
     s.timestamp_ms = now_ms;
     return s;
 }
@@ -336,7 +336,7 @@ static int test_telemetry_formats_posture_warning_lcd_and_uart(void) {
     ASSERT_EQ_STR("D:032cm L:000%  ", line2);
 
     ASSERT_TRUE(telemetry_format_uart_status(uart, sizeof(uart), 3000U, &ctx, &s) > 0);
-    ASSERT_EQ_STR("TICK=3000,STATE=POSTURE_WARNING,DIST=32,LUX_ADC=1000,PWM=0,TMR=25", uart);
+    ASSERT_EQ_STR("TICK=3000,STATE=POSTURE_WARNING,DIST=32,LUX_ADC=0,PWM=0,TMR=25", uart);
     return 0;
 }
 

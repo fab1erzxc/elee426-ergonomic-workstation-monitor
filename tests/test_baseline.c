@@ -8,7 +8,7 @@
 
 static int test_fsm_initializes_to_idle_with_liveness_outputs(void) {
     SystemContext_t ctx;
-    SensorData_t sensors = { .distance_cm = 70U, .lux_adc = 2048U, .timestamp_ms = 0U, .distance_valid = true };
+    SensorData_t sensors = { .distance_cm = 70U, .lux_adc = 0U, .timestamp_ms = 0U, .distance_valid = true };
 
     fsm_init(&ctx, true);
     fsm_step(&ctx, &sensors, 0U);

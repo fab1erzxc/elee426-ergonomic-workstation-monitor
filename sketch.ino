@@ -52,6 +52,7 @@ static bool g_usArmed = false;
 /* --- Single-context shared state (no preemption between task slots) --- */
 static SensorData_t g_sensors;
 static DistanceFilter_t g_distFilter;
+static LuxFilter_t g_luxFilter;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
@@ -226,10 +227,11 @@ static void Task_SensorAcquire(uint32_t now_ms) {
     hal_log_first_run(&first_run, "SensorAcquire");
 
     uint16_t raw_lux = (uint16_t)analogRead(CFG_PIN_LDR_ADC);
+    uint16_t filtered_lux = sensors_lux_filter_push(&g_luxFilter, raw_lux);
 
     if (!g_usArmed) {
         g_usArmed = true;
-        sensors_update_baseline(&g_sensors, 0U, false, raw_lux, now_ms);
+        sensors_update_baseline(&g_sensors, 0U, false, filtered_lux, now_ms);
         hal_trigger_ultrasonic();
         return;
     }
@@ -241,7 +243,7 @@ static void Task_SensorAcquire(uint32_t now_ms) {
 
     uint16_t raw_dist_cm = 0U;
     bool dist_valid = ready && sensors_pulse_us_to_cm(pulse_us, &raw_dist_cm);
-    sensors_update(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, raw_lux, now_ms);
+    sensors_update(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, filtered_lux, now_ms);
 
     hal_trigger_ultrasonic();
 }
@@ -302,6 +304,7 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
 void setup() {
     sensors_init_sample(&g_sensors);
     sensors_filter_init(&g_distFilter);
+    sensors_lux_filter_init(&g_luxFilter);
     fsm_init(&g_ctx, (DEMO_MODE != 0));
 
     hal_init_gpio_and_buses();

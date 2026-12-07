@@ -48,6 +48,8 @@ typedef struct {
     uint32_t posture_alert_start_ms;
     bool away_active;
     uint32_t away_start_ms;
+    bool lamp_target_init;
+    uint8_t lamp_target_pct;
     SystemOutputs_t outputs;
 } SystemContext_t;
 

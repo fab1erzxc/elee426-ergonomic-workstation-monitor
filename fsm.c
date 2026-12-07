@@ -38,6 +38,30 @@ static void apply_posture_warning_outputs(SystemOutputs_t *out, uint32_t alert_e
     out->lcd_backlight = true;
 }
 
+static void update_adaptive_lamp(SystemContext_t *ctx, const SensorData_t *sensors) {
+    if (ctx->state == STATE_LOW_POWER_SLEEP) {
+        ctx->lamp_target_init = false;
+        ctx->lamp_target_pct = 0U;
+        ctx->outputs.lamp_pwm_pct = 0U;
+        return;
+    }
+    if (sensors == NULL) {
+        return;
+    }
+
+    uint8_t raw_target = actuators_lux_adc_to_pwm_pct(sensors->lux_adc);
+    if (!ctx->lamp_target_init) {
+        ctx->lamp_target_pct = raw_target;
+        ctx->lamp_target_init = true;
+    } else {
+        ctx->lamp_target_pct = actuators_apply_pwm_deadband(ctx->lamp_target_pct, raw_target);
+    }
+
+    ctx->outputs.lamp_pwm_pct = actuators_slew_limit_pwm(ctx->outputs.lamp_pwm_pct,
+                                                         ctx->lamp_target_pct,
+                                                         LAMP_SLEW_STEP_PCT);
+}
+
 void fsm_init(SystemContext_t *ctx, bool demo_mode) {
     if (ctx == NULL) {
         return;
@@ -52,6 +76,8 @@ void fsm_init(SystemContext_t *ctx, bool demo_mode) {
     ctx->posture_alert_start_ms = 0U;
     ctx->away_active = false;
     ctx->away_start_ms = 0U;
+    ctx->lamp_target_init = false;
+    ctx->lamp_target_pct = 0U;
     actuators_init_outputs(&ctx->outputs);
 }
 
@@ -101,4 +127,6 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
                                           (uint32_t)(now_ms - ctx->posture_alert_start_ms));
         }
     }
+
+    update_adaptive_lamp(ctx, sensors);
 }

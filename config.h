@@ -52,6 +52,12 @@
 #define POSTURE_BEEP_PULSE_MS     180U
 #define POSTURE_BEEP2_START_MS    380U
 
+/* --- Adaptive ambient lighting (12-bit LDR + TIM3_CH1 PWM) --- */
+#define LUX_ADC_BRIGHT_MIN        60U
+#define LUX_ADC_DARK_MAX          3950U
+#define LAMP_HYSTERESIS_PCT       2U
+#define LAMP_SLEW_STEP_PCT        5U
+
 /* --- Pomodoro initial focus durations --- */
 #define WORK_DURATION_DEMO_SEC    25U
 #define WORK_DURATION_NORMAL_SEC  (25U * 60U)
