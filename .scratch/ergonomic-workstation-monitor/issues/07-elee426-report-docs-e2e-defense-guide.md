@@ -4,12 +4,12 @@
 
 **Blocked by:** 05 — Away Detection, Software Low-Power Sleep & Multi-Source Wakeup
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-08)
 
-- [ ] Mermaid UML state diagram accurately models all five states, `prev_state` posture restoration, timer transitions, and sleep/wakeup paths
-- [ ] Architecture report covers Cortex-M3 (`STM32F103`) memory-mapped peripheral usage, verified conflict-free pinout, HW/SW partitioning, UART vs SPI vs I2C comparison table, FreeRTOS task sync (mutex/queue/EXTI ISR), Rate Monotonic Scheduling math ($U = 9\% \le 0.779$) with Gantt timeline, and Wokwi simulator limitations (`PWR`, `DMA`, `RTC`, `IWDG`)
-- [ ] Reproducible Wokwi end-to-end verification guide walks step-by-step through all 5 PRD acceptance criteria (posture alert in 3 s, inverse adaptive PWM, short/long button press, sleep after 8 s away, UART/LCD outputs)
-- [ ] Defense cheat sheet summarizes what to demonstrate live on screen and gives crisp 2–3 sentence answers to likely instructor questions on EXTI, Input Capture, PWM, ADC, I2C, FSM, and FreeRTOS RMS
+- [x] Mermaid UML state diagram accurately models all five states, `prev_state` posture restoration, timer transitions, and sleep/wakeup paths
+- [x] Architecture report covers Cortex-M3 (`STM32F103`) memory-mapped peripheral usage, verified conflict-free pinout, HW/SW partitioning, UART vs SPI vs I2C comparison table, FreeRTOS task sync (mutex/queue/EXTI ISR), Rate Monotonic Scheduling math ($U = 9\% \le 0.779$) with Gantt timeline, and Wokwi simulator limitations (`PWR`, `DMA`, `RTC`, `IWDG`)
+- [x] Reproducible Wokwi end-to-end verification guide walks step-by-step through all 5 PRD acceptance criteria (posture alert in 3 s, inverse adaptive PWM, short/long button press, sleep after 8 s away, UART/LCD outputs)
+- [x] Defense cheat sheet summarizes what to demonstrate live on screen and gives crisp 2–3 sentence answers to likely instructor questions on EXTI, Input Capture, PWM, ADC, I2C, FSM, and FreeRTOS RMS
 
 ## Comments
 
@@ -23,3 +23,9 @@
     - Document the three verified Wokwi `board-stm32-bluepill` deviations explicitly alongside the syllabus design: (1) `ADR-0001`: deterministic SysTick RMS cooperative scheduler instead of `STM32FreeRTOS` (reference sketch preserved at commit `3316dbb`), (2) `ADR-0002`: `EXTI1` on `PA1` + `TIM2->CNT` 1 MHz counter instead of `TIM2_CH2` Input Capture, (3) `ADR-0003`: `EXTI10` + `micros()` 9600-baud SW UART RX decoder alongside `115200` baud TX (`PA9`).
     - Document software low-power (`__WFI()` in `loop()`, `1000 ms` sensor throttle, `PWM=0%`, LCD backlight off) vs hardware `PWR`/`DMA`/`RTC`/`IWDG` limitations.
     - Check `git status`: note `06-elee426-topic-proposal-email.md` and `docs/proposal_email.md` may still sit uncommitted in the working tree unless already committed by the user.
+
+- **2026-12-08 (Agent — Ticket 07 resolved & project finalized):**
+  - Created [docs/fsm_diagram.mmd](../../../docs/fsm_diagram.mmd) modeling all five FSM states (`STATE_IDLE`, `STATE_WORK_FOCUS`, `STATE_POSTURE_WARNING`, `STATE_BREAK_TIME`, `STATE_LOW_POWER_SLEEP`), `prev_state` posture restoration, timer continuity/break transitions, long-hold resets, and away sleep/multi-source wakeup paths.
+  - Created [docs/architecture.md](../../../docs/architecture.md) covering the system block diagram, conflict-free STM32F103C8 pinout, Cortex-M3 memory map, modular C architecture & filters, UART vs SPI vs I2C table, RMS schedulability proof ($U = 9\% \le 77.98\%$) with `0–500 ms` hyperperiod timeline, FreeRTOS sync vs `ADR-0001` fallback, HW/SW & SoPC partitioning, software low-power vs `PWR`/`DMA`/`RTC`/`IWDG`, and `ADR-0001`/`0002`/`0003`.
+  - Created [docs/wokwi_verification.md](../../../docs/wokwi_verification.md) (reproducible step-by-step runbook for all 5 PRD acceptance criteria) and [docs/defense_guide.md](../../../docs/defense_guide.md) (live demo script + 8 Q&A answers).
+  - Added root [README.md](../../../README.md); verified `39/39` host C tests (`-std=c11 -Wall -Wextra -Werror -pedantic`), `build/sketch.ino.bin` (`36,944 B` Flash / `1,940 B` RAM), and `diagram.json` JSON validity. **Status: resolved**.

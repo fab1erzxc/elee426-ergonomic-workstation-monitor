@@ -1,0 +1,130 @@
+# Wokwi End-to-End Verification Guide
+
+This reproducible runbook verifies all five acceptance criteria from `PRD.md` on the STM32F103C8 (`board-stm32-bluepill`) circuit in Wokwi (`DEMO_MODE = 1` default: `25 s` work, `5 s` break, `3 s` posture grace, `8 s` away timeout).
+
+---
+
+## Prerequisites & Launch
+
+### Option A — Local Build + VS Code Wokwi Extension (Recommended)
+
+1. Run the host C test suite and STM32 cross-compile:
+   ```powershell
+   .\build.ps1
+   ```
+   Expected result: `39/39` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 7, `test_sleep` 4) and `build/sketch.ino.bin` compiles cleanly.
+2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
+
+### Option B — Browser Wokwi (Zero Local Toolchain)
+
+1. Open a new **STM32 Blue Pill** project in browser Wokwi.
+2. Copy `diagram.json`, `libraries.txt`, `sketch.ino`, and all `.h` / `.c` modules (`config.h`, `types.h`, `scheduler.h/.c`, `sensors.h/.c`, `actuators.h/.c`, `fsm.h/.c`, `telemetry.h/.c`) into project tabs.
+3. Click **Start the Simulation**.
+
+---
+
+## Acceptance Criterion 1 — Clean Boot, Wiring & Heartbeat Telemetry
+
+1. Keep `us1` at a normal sitting distance (`70 cm`) and `ldr1` at default (`500 lux`).
+2. **Expected Serial Monitor (`115200 baud`):**
+   ```text
+   [BOOT] 01 serial-ready @115200
+   [BOOT] 02 lcd-ok
+   [BOOT] 03 gpio-ok
+   [BOOT] 04 timers-ok (PWM + TIM2/EXTI1 echo + EXTI12 btn)
+   [BOOT] 05 scheduler-ready (3 RMS tasks: 100/200/500 ms)
+   [RUN] task=SensorAcquire first iteration
+   [RUN] task=ControlFSM first iteration
+   [RUN] task=DisplayTelemetry first iteration
+   TICK=...,STATE=IDLE,DIST=70,LUX_ADC=1001,PWM=24,TMR=25
+   ```
+   Confirm `TICK=...` prints steadily at `1000 ms` intervals with zero wiring/compile errors.
+3. **Expected Hardware / LCD:**
+   - Green LED (`led_green`, `PB0`) is **ON**; Red LED (`led_red`, `PB1`) is **OFF**.
+   - LCD (`lcd1`, `0x27`) backlight is **ON**, displaying:
+     - Row 1: `IDLE     00:25`
+     - Row 2: `D:070cm L:024%`
+
+---
+
+## Acceptance Criterion 2 — Posture Monitoring (`< 45 cm` Grace, Alert & Recovery)
+
+1. Drag the `us1` distance slider below `45 cm` (e.g., `25–30 cm`).
+2. **During `0–3 s` (`T_POSTURE_GRACE`):**
+   - State remains `IDLE`, Green LED remains **ON**, no buzzer sound.
+   - *(Optional spike check)*: briefly flicking `< 45 cm` for `< 3 s` and returning to `70 cm` resets the grace timer without alerting.
+3. **After `3 s` continuous `< 45 cm`:**
+   - Serial prints `[EVT] FSM: IDLE -> POSTURE_WARNING`.
+   - LCD Row 1 changes to `POSTURE! 00:25`, Row 2 shows `D:030cm L:024%`.
+   - Green LED turns **OFF**, Red LED (`led_red`, `PB1`) turns **ON**.
+   - Piezo buzzer (`bz1`, `PB8`) emits a short **double-beep** (`2 x 180 ms`) immediately and repeats every `5 s`.
+4. **Recovery & Neutral Hysteresis:**
+   - Drag `us1` to `115 cm` (`111–120 cm` neutral band) or `70 cm` (`45–110 cm`).
+   - Serial immediately prints `[EVT] FSM: POSTURE_WARNING -> IDLE`.
+   - Red LED turns **OFF**, buzzer stops, Green LED turns **ON**, LCD restores `IDLE     00:25`.
+
+---
+
+## Acceptance Criterion 3 — Inverse Adaptive Lighting (ADC + Deadband + Slew PWM)
+
+1. Keep `us1` at `70 cm` (`IDLE`).
+2. Drag `ldr1` slider to **Dark** (`0.1–1 lux`, `LUX_ADC >= 3950`):
+   - Observe `PWM` ramping smoothly upward in `5%` steps per `200 ms` control tick (`24 -> 49 -> 74 -> 99 -> 100` across `1000 ms` UART samples).
+   - White lamp LED (`led_lamp`, `PA6`) reaches full brightness; LCD Row 2 shows `L:100%`.
+3. Drag `ldr1` slider to **Bright** (`10,000+ lux`, `LUX_ADC <= 60`):
+   - Observe `PWM` ramping smoothly downward in `5%` steps (`100 -> 75 -> 50 -> 25 -> 0`).
+   - `led_lamp` fades out cleanly; LCD Row 2 shows `L:000%`.
+4. Return `ldr1` to mid-range (`~500 lux`): small slider nudges within `±2%` target duty hold `PWM` steady without flicker.
+
+---
+
+## Acceptance Criterion 4 — Pomodoro Timer (`EXTI12`), Runtime Toggle & Low-Power Sleep
+
+### 4A. Short Press Start/Pause, Posture Continuity & Break Cycle
+
+1. Press `btn1` (`PB12`) briefly (`< 1.5 s`):
+   - Serial logs `[EVT] BTN: SHORT_PRESS` and `[EVT] FSM: IDLE -> WORK_FOCUS`.
+   - LCD shows `WORK     00:25` counting down (`24`, `23`, ...).
+2. Press `btn1` briefly again to pause (`WORK_FOCUS -> IDLE`, `TMR` preserved); press once more to resume.
+3. While in `WORK_FOCUS`, slide `us1` `< 45 cm` for `3 s`:
+   - Enters `POSTURE_WARNING`, **countdown `TMR` keeps decrementing** on LCD/UART.
+   - Return `us1` to `70 cm` -> automatically restores `WORK_FOCUS`.
+4. Let `WORK_FOCUS` reach `00:00`:
+   - Buzzer sounds a `400 ms` chime; Serial logs `[EVT] FSM: WORK_FOCUS -> BREAK_TIME`.
+   - LCD shows `BREAK    00:05`; Green LED blinks at `1 Hz` (`500 ms` ON / `500 ms` OFF).
+   - After `5 s`, buzzer chimes `400 ms` and FSM returns to `IDLE` (`00:25`).
+
+### 4B. Immediate `1.5 s` Long-Hold Reset
+
+1. Start `WORK_FOCUS` (`btn1` short press) and let it tick down (e.g., `00:18`).
+2. Press and **hold** `btn1` for `>= 1.5 s`:
+   - Immediately at `1.5 s` (before releasing if held), buzzer chimes `400 ms`, Serial logs `[EVT] BTN: LONG_HOLD (reset)` and `[EVT] FSM: WORK_FOCUS -> IDLE`, and `TMR` reloads to `00:25`.
+
+### 4C. Runtime UART Mode Toggle (`9600`-baud `EXTI10` RX)
+
+1. In the Serial Monitor input box, type `NORMAL` and press **Enter**:
+   - Serial logs `[EVT] MODE=NORMAL`; `TMR` updates to `1500` (`25:00` on LCD).
+2. Type `DEMO` and press **Enter**:
+   - Serial logs `[EVT] MODE=DEMO`; `TMR` returns to `25` (`00:25` on LCD).
+
+### 4D. Away Detection (`8 s`), Software Low-Power Sleep & Multi-Source Wakeup
+
+1. Start `WORK_FOCUS` (note remaining `TMR`, e.g., `00:20`).
+2. Drag `us1` `> 120 cm` (e.g., `150 cm`) and wait `8 s` (`T_AWAY_TIMEOUT` in demo mode):
+   - Serial logs `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP` and `[EVT] ENTER_LOW_POWER`.
+   - `led_lamp` (`PWM=0%`), `led_green`, `led_red`, and `bz1` all turn **OFF**.
+   - LCD backlight turns **OFF** and Row 1 displays `SLEEP MODE 00:12` (paused `TMR` preserved).
+3. Drag `us1` into the `111–120 cm` hysteresis band (e.g., `115 cm`) for several seconds:
+   - System stays in `LOW_POWER_SLEEP`; `TICK=...` continues every `1000 ms`, confirming `__WFI()` wakes cleanly on `SysTick` without stalling.
+4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
+5. **Wakeup Path 2 (Button `EXTI12`):** Trigger sleep again (even while `us1` remains `> 120 cm`), then press `btn1` -> Serial logs `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: BUTTON`, restoring paused `IDLE`.
+
+---
+
+## Acceptance Criterion 5 — Academic Artifacts Check
+
+Confirm the following files exist and are consistent with `config.h` / `fsm.c` / `sketch.ino`:
+- [docs/proposal_email.md](proposal_email.md) — ready-to-send email to `Peter.ishaku@final.edu.tr` (due Dec 10)
+- [docs/fsm_diagram.mmd](fsm_diagram.mmd) — Mermaid UML state diagram
+- [docs/architecture.md](architecture.md) — Full ELEE426 architecture, pinout, memory map, comms table, RMS math, HW/SW partitioning, and Wokwi deviations
+- [docs/defense_guide.md](defense_guide.md) — Live demo script & oral Q&A cheat sheet

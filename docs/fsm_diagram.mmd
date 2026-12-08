@@ -1,0 +1,56 @@
+stateDiagram-v2
+    direction TB
+
+    [*] --> STATE_IDLE : Boot / fsm_init()\nGreen LED ON, Adaptive PWM
+
+    STATE_IDLE : Green LED ON, Red LED OFF
+    STATE_IDLE : Adaptive Lamp PWM (0-100%, ±5%/200 ms slew)
+    STATE_IDLE : Timer paused (preserves TMR)
+    STATE_IDLE : LCD "IDLE     MM:SS"
+
+    STATE_WORK_FOCUS : Green LED ON, Red LED OFF
+    STATE_WORK_FOCUS : Adaptive Lamp PWM (0-100%)
+    STATE_WORK_FOCUS : Pomodoro countdown (-1 s/s)
+    STATE_WORK_FOCUS : LCD "WORK     MM:SS"
+
+    STATE_POSTURE_WARNING : Green LED OFF, Red LED ON
+    STATE_POSTURE_WARNING : Double-beep (2x180 ms) every 5 s (TIM4_CH3)
+    STATE_POSTURE_WARNING : Adaptive Lamp PWM (0-100%)
+    STATE_POSTURE_WARNING : Timer keeps counting if prev_state == WORK_FOCUS
+    STATE_POSTURE_WARNING : Short press toggles prev_state (IDLE <-> WORK_FOCUS)
+    STATE_POSTURE_WARNING : LCD "POSTURE! MM:SS"
+
+    STATE_BREAK_TIME : Green LED blinks 1 Hz (500 ms phase; 600/400 ms @ 200 ms tick)
+    STATE_BREAK_TIME : Adaptive Lamp PWM (0-100%)
+    STATE_BREAK_TIME : Break countdown (-1 s/s), posture alerts ignored
+    STATE_BREAK_TIME : LCD "BREAK    MM:SS"
+
+    STATE_LOW_POWER_SLEEP : Lamp PWM forced 0%, LEDs & Buzzer OFF
+    STATE_LOW_POWER_SLEEP : LCD backlight OFF ("SLEEP MODE MM:SS")
+    STATE_LOW_POWER_SLEEP : Timer paused (TMR preserved), Sensors 1000 ms
+    STATE_LOW_POWER_SLEEP : CPU executes __WFI() in loop()
+
+    STATE_IDLE --> STATE_WORK_FOCUS : BTN_SHORT_PRESS (< 1.5 s)\n[start / resume TMR]
+    STATE_WORK_FOCUS --> STATE_IDLE : BTN_SHORT_PRESS (< 1.5 s)\n[pause TMR]
+
+    STATE_WORK_FOCUS --> STATE_BREAK_TIME : TMR == 0\n[400 ms chime, load 5 s / 5 min]
+    STATE_BREAK_TIME --> STATE_IDLE : TMR == 0\n[400 ms chime, reload 25 s / 25 min]
+
+    STATE_IDLE --> STATE_IDLE : BTN_LONG_HOLD (>= 1.5 s)\n[400 ms chime, reset TMR]
+    STATE_WORK_FOCUS --> STATE_IDLE : BTN_LONG_HOLD (>= 1.5 s)\n[400 ms chime, reset TMR]
+    STATE_BREAK_TIME --> STATE_IDLE : BTN_LONG_HOLD (>= 1.5 s)\n[400 ms chime, reset TMR]
+    STATE_POSTURE_WARNING --> STATE_IDLE : BTN_LONG_HOLD (>= 1.5 s)\n[400 ms chime, reset TMR]
+
+    STATE_IDLE --> STATE_POSTURE_WARNING : dist < 45 cm for T_POSTURE_GRACE\n(3 s demo / 10 s normal)\n[save prev_state = IDLE]
+    STATE_WORK_FOCUS --> STATE_POSTURE_WARNING : dist < 45 cm for T_POSTURE_GRACE\n(3 s demo / 10 s normal)\n[save prev_state = WORK_FOCUS]
+
+    STATE_POSTURE_WARNING --> STATE_IDLE : 45 <= dist <= 120 cm\n[when prev_state == IDLE]
+    STATE_POSTURE_WARNING --> STATE_WORK_FOCUS : 45 <= dist <= 120 cm\n[when prev_state == WORK_FOCUS]
+    STATE_POSTURE_WARNING --> STATE_BREAK_TIME : TMR == 0 while prev_state == WORK_FOCUS\n[400 ms chime, load 5 s / 5 min]
+
+    STATE_IDLE --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[EVT ENTER_LOW_POWER]
+    STATE_WORK_FOCUS --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
+    STATE_POSTURE_WARNING --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
+    STATE_BREAK_TIME --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
+
+    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist < 110 cm [WAKEUP PROXIMITY]\nOR EXTI12 button [WAKEUP BUTTON]\n(restores paused TMR & adaptive lamp)
