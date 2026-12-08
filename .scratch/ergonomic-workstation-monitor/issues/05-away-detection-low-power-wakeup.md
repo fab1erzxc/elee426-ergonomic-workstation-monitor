@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Distance Sensing, Posture Monitoring & Alert Loop, 03 — Adaptive Ambient Lighting (ADC + Slew-Rated Hardware PWM), 04 — Pomodoro Focus Timer, EXTI Button Control & Runtime Demo Toggle
 
-**Status:** ready-for-human (implemented & host-verified; pending live Wokwi verification)
+**Status:** resolved (2026-12-08 — verified live in Wokwi)
 
 - [x] Continuous away condition (`> 120 cm` or sustained timeouts) for `T_AWAY_TIMEOUT` transitions any awake state to `LOW_POWER_SLEEP` and emits `[EVT] ENTER_LOW_POWER` over UART
 - [x] In `LOW_POWER_SLEEP`, lamp PWM is forced to `0%`, green/red LEDs and buzzer turn off, active Pomodoro countdown pauses preserving remaining seconds, and LCD backlight turns off with `SLEEP MODE` text
@@ -35,3 +35,10 @@
     2. While asleep, slide `us1` to `115 cm` (`110–120 cm`) -> stays in `LOW_POWER_SLEEP`; wait several seconds to confirm `__WFI()` wakes cleanly on `SysTick` (`TICK=...` UART heartbeat keeps ticking at `1000 ms` and system does not hang).
     3. Slide `us1` `< 110 cm` (e.g., `70 cm`) -> `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: PROXIMITY`, LCD backlight + green LED + adaptive lamp restore, timer remains paused at `00:12`.
     4. Trigger sleep again, then press `btn1` (`EXTI12`) -> `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: BUTTON`, timer remains paused; press `btn1` again -> resumes `WORK_FOCUS` countdown.
+- **2026-12-08 (User live Wokwi verification — TICKET CLOSED):**
+  - Live Wokwi runs verified end-to-end across all scenarios:
+    - Away timeout (`8 s` demo) from `WORK_FOCUS` (`DIST=405`, `159/156/121`, `198`, `250`) -> `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP`, `[EVT] ENTER_LOW_POWER`, `PWM=0`, frozen `TMR` (`TMR=20`, `TMR=21`, `TMR=14`, `TMR=11`, `TMR=8`).
+    - Hysteresis zone (`DIST=113`, `DIST=118`) remained in `LOW_POWER_SLEEP` over 10+ seconds with uninterrupted `1000 ms` UART heartbeat (`TICK=...`), confirming `__WFI()` wakes cleanly on `SysTick` without stalling.
+    - Proximity wakeup (`DIST=85`, `DIST=90`, `< 110 cm`) -> `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: PROXIMITY`, adaptive lamp ramp restored (`PWM=10 -> 24`), paused `TMR` preserved (`TMR=21`, `TMR=11`).
+    - Button `EXTI12` wakeup while away (`DIST=250`) -> `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: BUTTON`, `PWM=10 -> 24`, paused `TMR=8` preserved.
+  - **Status: resolved**.
