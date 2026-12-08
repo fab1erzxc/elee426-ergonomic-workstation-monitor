@@ -106,11 +106,49 @@ static uint32_t posture_grace_ms(bool demo_mode) {
     return demo_mode ? POSTURE_GRACE_DEMO_MS : POSTURE_GRACE_NORMAL_MS;
 }
 
+static uint32_t away_timeout_ms(bool demo_mode) {
+    return demo_mode ? AWAY_TIMEOUT_DEMO_MS : AWAY_TIMEOUT_NORMAL_MS;
+}
+
 static void apply_awake_normal_outputs(SystemOutputs_t *out) {
     out->green_led = true;
     out->red_led = false;
     out->buzzer_active = false;
     out->lcd_backlight = true;
+}
+
+static void apply_sleep_outputs(SystemOutputs_t *out) {
+    out->green_led = false;
+    out->red_led = false;
+    out->buzzer_active = false;
+    out->lcd_backlight = false;
+    out->lamp_pwm_pct = 0U;
+}
+
+static bool is_proximity_wakeup(const SensorData_t *sensors) {
+    return (sensors != NULL && sensors->distance_valid &&
+            sensors->distance_cm < DIST_NORMAL_MAX_CM);
+}
+
+static void wake_to_idle(SystemContext_t *ctx) {
+    ctx->state = STATE_IDLE;
+    ctx->prev_state = STATE_IDLE;
+    ctx->posture_bad_active = false;
+    ctx->away_active = false;
+    ctx->timer_tick_init = false;
+    apply_awake_normal_outputs(&ctx->outputs);
+}
+
+static void enter_low_power_sleep(SystemContext_t *ctx) {
+    ctx->state = STATE_LOW_POWER_SLEEP;
+    ctx->prev_state = STATE_IDLE;
+    ctx->posture_bad_active = false;
+    ctx->away_active = false;
+    ctx->timer_tick_init = false;
+    ctx->chime_active = false;
+    ctx->lamp_target_init = false;
+    ctx->lamp_target_pct = 0U;
+    apply_sleep_outputs(&ctx->outputs);
 }
 
 static void apply_break_outputs(SystemOutputs_t *out, uint32_t break_elapsed_ms) {
@@ -235,17 +273,14 @@ void fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_m
         return;
     }
 
+    if (ctx->state == STATE_LOW_POWER_SLEEP) {
+        wake_to_idle(ctx);
+        return;
+    }
+
     if (event == BTN_EVENT_LONG_HOLD) {
-        if (ctx->state == STATE_LOW_POWER_SLEEP) {
-            return;
-        }
-        ctx->state = STATE_IDLE;
-        ctx->prev_state = STATE_IDLE;
-        ctx->posture_bad_active = false;
-        ctx->away_active = false;
-        ctx->timer_tick_init = false;
+        wake_to_idle(ctx);
         ctx->timer_remaining_sec = default_work_duration(ctx->demo_mode);
-        apply_awake_normal_outputs(&ctx->outputs);
         trigger_chime(ctx, now_ms);
         return;
     }
@@ -314,6 +349,17 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
         return;
     }
 
+    if (ctx->state == STATE_LOW_POWER_SLEEP) {
+        if (!is_proximity_wakeup(sensors)) {
+            ctx->away_active = false;
+            ctx->posture_bad_active = false;
+            apply_sleep_outputs(&ctx->outputs);
+            update_adaptive_lamp(ctx, sensors);
+            return;
+        }
+        wake_to_idle(ctx);
+    }
+
     uint32_t remaining = advance_countdown_sec(ctx, now_ms);
     if (is_work_counting(ctx) && remaining == 0U) {
         enter_break_time(ctx, now_ms);
@@ -330,9 +376,11 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
         ctx->away_active = false;
     } else if (zone == ZONE_AWAY) {
         ctx->posture_bad_active = false;
-        if (ctx->state != STATE_LOW_POWER_SLEEP && !ctx->away_active) {
+        if (!ctx->away_active) {
             ctx->away_active = true;
             ctx->away_start_ms = now_ms;
+        } else if ((uint32_t)(now_ms - ctx->away_start_ms) >= away_timeout_ms(ctx->demo_mode)) {
+            enter_low_power_sleep(ctx);
         }
     } else {
         ctx->away_active = false;

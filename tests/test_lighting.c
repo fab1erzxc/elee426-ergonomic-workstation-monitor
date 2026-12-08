@@ -86,6 +86,7 @@ static int test_fsm_ramps_lamp_smoothly_across_all_awake_states_and_zeros_in_sle
     ASSERT_EQ_INT(25, ctx.outputs.lamp_pwm_pct);
 
     ctx.state = STATE_LOW_POWER_SLEEP;
+    s.distance_cm = 150U;
     fsm_step(&ctx, &s, 1200U);
     ASSERT_EQ_INT(0, ctx.outputs.lamp_pwm_pct);
 

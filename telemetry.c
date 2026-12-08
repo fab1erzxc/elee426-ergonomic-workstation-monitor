@@ -181,7 +181,7 @@ static const StateLabel_t STATE_LABELS[] = {
     [STATE_WORK_FOCUS]      = { "WORK_FOCUS",      "WORK"     },
     [STATE_POSTURE_WARNING] = { "POSTURE_WARNING", "POSTURE!" },
     [STATE_BREAK_TIME]      = { "BREAK_TIME",      "BREAK"    },
-    [STATE_LOW_POWER_SLEEP] = { "LOW_POWER_SLEEP", "SLEEP"    }
+    [STATE_LOW_POWER_SLEEP] = { "LOW_POWER_SLEEP", "SLEEP MODE" }
 };
 
 static const StateLabel_t *lookup_state_label(SystemState_t state) {
@@ -233,7 +233,12 @@ int telemetry_format_lcd(char *line1,
     unsigned int dist = (sensors->distance_cm > 999U) ? 999U : (unsigned int)sensors->distance_cm;
     unsigned int pwm = (ctx->outputs.lamp_pwm_pct > 100U) ? 100U : (unsigned int)ctx->outputs.lamp_pwm_pct;
 
-    snprintf(line1, line_size, "%-8s %02u:%02u  ", lookup_state_label(ctx->state)->lcd_tag, mins, secs);
+    const char *tag = lookup_state_label(ctx->state)->lcd_tag;
+    if (strlen(tag) > 8U) {
+        snprintf(line1, line_size, "%-10s %02u:%02u", tag, mins, secs);
+    } else {
+        snprintf(line1, line_size, "%-8s %02u:%02u  ", tag, mins, secs);
+    }
     snprintf(line2, line_size, "D:%03ucm L:%03u%%  ", dist, pwm);
     return 0;
 }

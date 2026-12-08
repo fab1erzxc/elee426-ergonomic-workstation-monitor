@@ -232,7 +232,24 @@ static void hal_render_lcd(const SystemContext_t *ctx,
  */
 static void Task_SensorAcquire(uint32_t now_ms) {
     static bool first_run = true;
+    static bool sleep_throttle_init = false;
+    static uint32_t last_sleep_poll_ms = 0U;
     hal_log_first_run(&first_run, "SensorAcquire");
+
+    /* Reduce HC-SR04/ADC acquisition rate (100 ms -> 1000 ms) during sleep. */
+    if (g_ctx.state == STATE_LOW_POWER_SLEEP) {
+        if (!sleep_throttle_init) {
+            sleep_throttle_init = true;
+            last_sleep_poll_ms = now_ms;
+            return;
+        }
+        if ((uint32_t)(now_ms - last_sleep_poll_ms) < SENSOR_SLEEP_PERIOD_MS) {
+            return;
+        }
+        last_sleep_poll_ms = now_ms;
+    } else {
+        sleep_throttle_init = false;
+    }
 
     uint16_t raw_lux = (uint16_t)analogRead(CFG_PIN_LDR_ADC);
     uint16_t filtered_lux = sensors_lux_filter_push(&g_luxFilter, raw_lux);
@@ -284,6 +301,13 @@ static void Task_ControlFSM(uint32_t now_ms) {
         Serial.print(telemetry_state_name(before_state));
         Serial.print(" -> ");
         Serial.println(telemetry_state_name(g_ctx.state));
+        if (g_ctx.state == STATE_LOW_POWER_SLEEP) {
+            Serial.println("[EVT] ENTER_LOW_POWER");
+        } else if (before_state == STATE_LOW_POWER_SLEEP) {
+            Serial.println((btn_evt != BTN_EVENT_NONE)
+                               ? "[EVT] WAKEUP: BUTTON"
+                               : "[EVT] WAKEUP: PROXIMITY");
+        }
         hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
     } else if (btn_evt != BTN_EVENT_NONE) {
         hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
@@ -383,4 +407,10 @@ void setup() {
 void loop() {
     /* SysTick-driven millis() time base; deterministic periodic slots. */
     scheduler_update(&g_scheduler, (uint32_t)millis());
+
+    /* ADR-0001 equivalent of the FreeRTOS Idle Hook: halt CPU until next
+     * SysTick (1 ms) or EXTI interrupt while in software low-power sleep. */
+    if (g_ctx.state == STATE_LOW_POWER_SLEEP) {
+        __WFI();
+    }
 }

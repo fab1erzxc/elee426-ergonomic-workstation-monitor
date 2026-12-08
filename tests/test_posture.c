@@ -308,11 +308,18 @@ static int test_fsm_ignores_too_close_during_break_and_sleep(void) {
 
     fsm_init(&ctx, true);
     ctx.state = STATE_LOW_POWER_SLEEP;
-    s = make_sensor_sample(20U, true, 0U);
+    s = make_sensor_sample(150U, true, 0U);
     fsm_step(&ctx, &s, 0U);
-    s = make_sensor_sample(20U, true, 5000U);
+    s = make_sensor_sample(150U, true, 5000U);
     fsm_step(&ctx, &s, 5000U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+    ASSERT_FALSE(ctx.outputs.red_led);
+    ASSERT_FALSE(ctx.outputs.buzzer_active);
+
+    /* Returning < 110 cm (e.g. 20 cm) wakes to IDLE without triggering an immediate alert */
+    s = make_sensor_sample(20U, true, 5200U);
+    fsm_step(&ctx, &s, 5200U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
     ASSERT_FALSE(ctx.outputs.red_led);
     ASSERT_FALSE(ctx.outputs.buzzer_active);
     return 0;
