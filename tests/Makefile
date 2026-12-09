@@ -35,6 +35,9 @@ $(BUILD_DIR)/%.o: ../%.c | $(BUILD_DIR)
 $(BUILD_DIR)/test_scheduler: $(BUILD_DIR)/test_scheduler.o $(BUILD_DIR)/scheduler.o | $(BUILD_DIR)
 	$(CC) $^ -o $@
 
+$(BUILD_DIR)/test_posture: $(BUILD_DIR)/test_posture.o $(BUILD_DIR)/echo_capture.o $(CORE_OBJS) | $(BUILD_DIR)
+	$(CC) $^ -o $@
+
 $(BUILD_DIR)/test_%: $(BUILD_DIR)/test_%.o $(CORE_OBJS) | $(BUILD_DIR)
 	$(CC) $^ -o $@
 

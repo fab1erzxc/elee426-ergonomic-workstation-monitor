@@ -25,7 +25,7 @@ make -C tests test
 ./scripts/build_stm32.sh
 ```
 
-- Runs `42` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
+- Runs `44` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
 - Builds STM32F103C8 firmware via `arduino-cli` using the pinned `bluepill` profile in [sketch.yaml](sketch.yaml) (`build/sketch.ino.bin`, `build/sketch.ino.elf`).
 
 ### Simulate in Wokwi
@@ -41,11 +41,12 @@ make -C tests test
 | [config.h](config.h) / [types.h](types.h) | Pin map, RMS periods, ergonomic/timing thresholds, `DEMO_MODE`, shared types |
 | [scheduler.h](scheduler.h) / [scheduler.c](scheduler.c) | Deterministic `SysTick`/`millis()` RMS cooperative scheduler (`ADR-0001`) |
 | [sensors.h](sensors.h) / [sensors.c](sensors.c) | Ultrasonic `us -> cm`, median-3 filter, 5-point LDR moving average |
+| [echo_capture.h](echo_capture.h) / [echo_capture.c](echo_capture.c) | `EXTI1` + `TIM2->CNT` echo capture state machine & 65 ms wrap guard (`ADR-0002`) |
 | [actuators.h](actuators.h) / [actuators.c](actuators.c) | Inverse LDR->PWM map, `±2%` deadband, `±5%` slew limiter, posture double-beep |
 | [fsm.h](fsm.h) / [fsm.c](fsm.c) | 50 ms button debouncer, distance zone classifier, 5-state FSM |
 | [pomodoro.h](pomodoro.h) / [pomodoro.c](pomodoro.c) | Work/break phase counters, drift-free 1 s tick, runtime profile reload rule |
 | [telemetry.h](telemetry.h) / [telemetry.c](telemetry.c) | LCD/UART formatters, `DEMO`/`NORMAL`/`TOGGLE` parser, `9600`-baud `EXTI10` SW RX (`ADR-0003`) |
-| [tests/](tests/) | Standalone C host test suite (`42/42` passing across 6 test binaries) |
+| [tests/](tests/) | Standalone C host test suite (`44/44` passing across 6 test binaries) |
 | [build.ps1](build.ps1) / [scripts/build_stm32.sh](scripts/build_stm32.sh) | Portable WSL build wrapper and STM32 `arduino-cli` build script (`arduino-cli 1.6.0`) |
 | [sketch.yaml](sketch.yaml) / [libraries.txt](libraries.txt) | Pinned `STMicroelectronics:stm32` (`3.1.0`) core and `LiquidCrystal I2C` (`1.1.2`) versions |
 | [diagram.json](diagram.json) / [wokwi.toml](wokwi.toml) | Wokwi Blue Pill circuit definition and local simulator configuration |

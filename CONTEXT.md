@@ -33,7 +33,7 @@ Single-context glossary for the ELEE426 mini-project. Specs, docs, reviews and m
 - **pomodoro** — owns the `WORK` and `BREAK` phase state, independent remaining-second counters, drift-free 1 s tick accumulator, and runtime profile duration reload rule.
 - **telemetry** — LCD/UART formatting, the command parser and the software 9600 RX decoder.
 - **sketch** — HAL glue, ISRs and the three RMS task slots; no domain rules (the intended boundary, not yet fully enforced).
-- **echo capture** — the `EXTI1` + `TIM2->CNT` acquisition state machine (currently still inside the sketch).
+- **echo capture** — the `EXTI1` + `TIM2->CNT` acquisition state machine (`echo_capture.c/.h`), driven by the sketch ISRs.
 
 ## Control vocabulary
 

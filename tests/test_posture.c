@@ -1,6 +1,7 @@
 #include "test_runner.h"
 #include "config.h"
 #include "types.h"
+#include "echo_capture.h"
 #include "sensors.h"
 #include "fsm.h"
 #include "actuators.h"
@@ -88,6 +89,86 @@ static int test_sensors_median3_rejects_isolated_timeout_and_flags_sustained_tim
     sensors_update(&data, &filter, 66U, true, 1000U, 800U);
     ASSERT_TRUE(data.distance_valid);
     ASSERT_EQ_INT(66, data.distance_cm);
+    return 0;
+}
+
+static int test_echo_capture_normal_pulse_and_single_wrap(void) {
+    EchoCapture_t cap;
+    uint16_t pulse_us = 0U;
+
+    echo_capture_init(&cap);
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+
+    /* Normal pulse without wrap: 1000 -> 5060 = 4060 us (~70 cm) */
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 1000U);
+    echo_capture_edge(&cap, false, 5060U);
+    ASSERT_TRUE(echo_capture_take(&cap, &pulse_us));
+    ASSERT_EQ_INT(4060, pulse_us);
+
+    /* Valid pulse wrapping once across 0xFFFF: 60000 -> 1 OVF -> 4464 = 10000 us */
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 60000U);
+    echo_capture_overflow(&cap);
+    echo_capture_edge(&cap, false, 4464U);
+    ASSERT_TRUE(echo_capture_take(&cap, &pulse_us));
+    ASSERT_EQ_INT(10000, pulse_us);
+
+    /* Pulse longer than one full 16-bit wrap (1 OVF with cnt >= rise_ticks) is rejected */
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 1000U);
+    echo_capture_overflow(&cap);
+    echo_capture_edge(&cap, false, 1500U);
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+
+    return 0;
+}
+
+static int test_echo_capture_double_wrap_abort_rearm_and_stale(void) {
+    EchoCapture_t cap;
+    uint16_t pulse_us = 0U;
+
+    echo_capture_init(&cap);
+
+    /* Double-wrap abort: stuck-high echo sees 2 overflows -> aborts, late edges ignored until re-arm */
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 5000U);
+    echo_capture_overflow(&cap);
+    echo_capture_overflow(&cap);
+    echo_capture_edge(&cap, false, 6000U);
+    echo_capture_edge(&cap, true, 7000U);
+    echo_capture_edge(&cap, false, 9000U);
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+
+    /* Overflow while waiting for rising edge does not corrupt the subsequent pulse */
+    echo_capture_arm(&cap);
+    echo_capture_overflow(&cap);
+    echo_capture_edge(&cap, true, 1000U);
+    echo_capture_edge(&cap, false, 3000U);
+    ASSERT_TRUE(echo_capture_take(&cap, &pulse_us));
+    ASSERT_EQ_INT(2000, pulse_us);
+
+    /* Re-arm mid-pulse: old rising edge before re-arm is discarded, old fall ignored in WAIT_RISING */
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 2000U);
+    echo_capture_arm(&cap); /* re-armed before previous pulse completed */
+    echo_capture_edge(&cap, false, 2500U); /* late falling edge from previous pulse */
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+    /* New cycle pulse completes cleanly */
+    echo_capture_edge(&cap, true, 3000U);
+    echo_capture_edge(&cap, false, 6480U);
+    ASSERT_TRUE(echo_capture_take(&cap, &pulse_us));
+    ASSERT_EQ_INT(3480, pulse_us);
+
+    /* Stale pulse: take() consumes it once; and arm() discards unread pulse from previous cycle */
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+
+    echo_capture_arm(&cap);
+    echo_capture_edge(&cap, true, 100U);
+    echo_capture_edge(&cap, false, 2100U);
+    echo_capture_arm(&cap); /* next cycle armed without reading previous 2000 us pulse */
+    ASSERT_FALSE(echo_capture_take(&cap, &pulse_us));
+
     return 0;
 }
 
@@ -352,6 +433,8 @@ int main(void) {
     RUN_TEST(test_sensors_pulse_us_to_cm_converts_valid_and_rejects_timeouts);
     RUN_TEST(test_sensors_median3_rejects_single_spike_low_and_high);
     RUN_TEST(test_sensors_median3_rejects_isolated_timeout_and_flags_sustained_timeouts);
+    RUN_TEST(test_echo_capture_normal_pulse_and_single_wrap);
+    RUN_TEST(test_echo_capture_double_wrap_abort_rearm_and_stale);
     RUN_TEST(test_fsm_classifies_distance_zones_at_exact_boundaries);
     RUN_TEST(test_fsm_posture_grace_period_demo_and_normal_modes);
     RUN_TEST(test_fsm_normal_and_hysteresis_reset_grace_and_away_counters);

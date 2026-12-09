@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "types.h"
+#include "echo_capture.h"
 #include "sensors.h"
 #include "actuators.h"
 #include "fsm.h"
@@ -36,18 +37,7 @@ static HardwareTimer *g_buzzerTimer = nullptr;
 static HardwareTimer *g_echoTimer = nullptr;
 
 /* --- Ultrasonic EXTI1 (PA1) + TIM2 1 MHz counter non-blocking capture --- */
-typedef enum {
-    ECHO_CAP_IDLE = 0,
-    ECHO_CAP_WAIT_RISING,
-    ECHO_CAP_WAIT_FALLING,
-    ECHO_CAP_DONE
-} EchoCaptureState_t;
-
-static volatile EchoCaptureState_t g_echoState = ECHO_CAP_IDLE;
-static volatile uint16_t g_echoRiseTicks = 0U;
-static volatile uint16_t g_echoPulseUs = 0U;
-static volatile uint8_t g_echoOverflows = 0U;
-static volatile bool g_echoReady = false;
+static EchoCapture_t g_echoCapture;
 static bool g_usArmed = false;
 
 /* --- Single-context shared state (no preemption between task slots) --- */
@@ -72,32 +62,13 @@ static void isr_button_exti(void) {
 }
 
 static void isr_echo_overflow(void) {
-    if (g_echoState == ECHO_CAP_WAIT_FALLING) {
-        g_echoOverflows++;
-        if (g_echoOverflows > 1U) {
-            /* Echo stayed high > 65 ms; abort so counter wrap cannot spoof a pulse. */
-            g_echoState = ECHO_CAP_IDLE;
-        }
-    }
+    echo_capture_overflow(&g_echoCapture);
 }
 
 static void isr_echo_exti(void) {
     uint16_t cnt = (uint16_t)TIM2->CNT;
     bool pin_high = (digitalRead(CFG_PIN_US_ECHO) == HIGH);
-
-    if (pin_high && g_echoState == ECHO_CAP_WAIT_RISING) {
-        g_echoRiseTicks = cnt;
-        g_echoOverflows = 0U;
-        g_echoState = ECHO_CAP_WAIT_FALLING;
-    } else if (!pin_high && g_echoState == ECHO_CAP_WAIT_FALLING) {
-        bool wrapped_over_65ms = (g_echoOverflows > 1U) ||
-                                 (g_echoOverflows == 1U && cnt >= g_echoRiseTicks);
-        if (!wrapped_over_65ms) {
-            g_echoPulseUs = (uint16_t)(cnt - g_echoRiseTicks);
-            g_echoReady = true;
-        }
-        g_echoState = ECHO_CAP_DONE;
-    }
+    echo_capture_edge(&g_echoCapture, pin_high, cnt);
 }
 
 static void hal_log_first_run(bool *first_run, const char *task_name) {
@@ -163,10 +134,7 @@ static void hal_init_gpio_and_buses(void) {
 
 static void hal_trigger_ultrasonic(void) {
     noInterrupts();
-    g_echoReady = false;
-    g_echoPulseUs = 0U;
-    g_echoOverflows = 0U;
-    g_echoState = ECHO_CAP_WAIT_RISING;
+    echo_capture_arm(&g_echoCapture);
     interrupts();
 
     digitalWrite(CFG_PIN_US_TRIG, HIGH);
@@ -263,9 +231,9 @@ static void Task_SensorAcquire(uint32_t now_ms) {
         return;
     }
 
+    uint16_t pulse_us = 0U;
     noInterrupts();
-    bool ready = g_echoReady;
-    uint16_t pulse_us = g_echoPulseUs;
+    bool ready = echo_capture_take(&g_echoCapture, &pulse_us);
     interrupts();
 
     uint16_t raw_dist_cm = 0U;
@@ -386,6 +354,7 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
 }
 
 void setup() {
+    echo_capture_init(&g_echoCapture);
     sensors_init_sample(&g_sensors);
     sensors_filter_init(&g_distFilter);
     sensors_lux_filter_init(&g_luxFilter);
