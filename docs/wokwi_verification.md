@@ -91,7 +91,7 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    - Return `us1` to `70 cm` -> automatically restores `WORK_FOCUS`.
 4. Let `WORK_FOCUS` reach `00:00`:
    - Buzzer sounds a `400 ms` chime; Serial logs `[EVT] FSM: WORK_FOCUS -> BREAK_TIME`.
-   - LCD shows `BREAK    00:05`; Green LED blinks at `1 Hz` (`500 ms` ON / `500 ms` OFF).
+   - LCD shows `BREAK    00:05`; Green LED blinks at `1 Hz`, sampled on the `200 ms` control tick (`~600 ms` ON / `~400 ms` OFF).
    - After `5 s`, buzzer chimes `400 ms` and FSM returns to `IDLE` (`00:25`).
 
 ### 4B. Immediate `1.5 s` Long-Hold Reset
@@ -128,3 +128,20 @@ Confirm the following files exist and are consistent with `config.h` / `fsm.c` /
 - [docs/fsm_diagram.mmd](fsm_diagram.mmd) — Mermaid UML state diagram
 - [docs/architecture.md](architecture.md) — Full ELEE426 architecture, pinout, memory map, comms table, RMS math, HW/SW partitioning, and Wokwi deviations
 - [docs/defense_guide.md](defense_guide.md) — Live demo script & oral Q&A cheat sheet
+
+---
+
+## Documented Claims Ledger
+
+Every checkable claim in the docs is verified with the command below. Re-run this table before submission; if a row fails, the document is wrong, not the code.
+
+| Claim | Check | Expected | Verified |
+| --- | --- | --- | --- |
+| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 39 tests total (4/7/10/7/7/4) | 2026-12-09 |
+| Firmware footprint | `./scripts/build_stm32.sh` | `36944` B Flash (56%), `1940` B RAM (9%) | 2026-12-09 |
+| Compiler warnings | same build | no compiler warnings; one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target | 2026-12-09 |
+| Reference RTOS commit | `git show 3316dbb:sketch.ino \| grep -c xSemaphoreCreateMutex` | `1` — and `0` for `xSemaphoreGiveFromISR` | 2026-12-09 |
+| Echo capture mechanism | ADR-0002 + the echo-pin comment in `config.h` | `EXTI1` + `TIM2->CNT` at 1 MHz, not Input Capture | 2026-12-09 |
+| Command reception | ADR-0003 | software 9600 RX on `EXTI10`; 115200 TX on `USART1` | 2026-12-09 |
+| Break blink duty | `BREAK_BLINK_*` in `config.h` + the 200 ms control tick | 1 Hz; observed `~600/400 ms`, not 50/50 | 2026-12-09 |
+| `millis()` wraparound | `test_scheduler_handles_uint32_wraparound_without_burst_or_stall` | passes | 2026-12-09 |

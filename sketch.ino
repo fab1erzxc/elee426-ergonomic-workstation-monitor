@@ -227,8 +227,9 @@ static void hal_render_lcd(const SystemContext_t *ctx,
 
 /**
  * Slot 1: Period 100 ms | RMS priority High (3).
- * Harvests non-blocking TIM2_CH2 echo capture from the previous cycle, samples
- * the LDR ADC, filters distance via median-3, and fires the next 10 us trigger.
+ * Harvests the non-blocking EXTI1 + TIM2->CNT echo capture from the previous
+ * cycle, samples the LDR ADC, filters distance via median-3, and fires the
+ * next 12 us trigger.
  */
 static void Task_SensorAcquire(uint32_t now_ms) {
     static bool first_run = true;

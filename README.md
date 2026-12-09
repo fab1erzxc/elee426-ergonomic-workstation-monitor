@@ -6,6 +6,8 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 
 ### Run Host Unit Tests & Cross-Compile STM32 Firmware
 
+**Requires:** a WSL distribution named `Ubuntu` with `gcc` and `arduino-cli` (plus the `STMicroelectronics:stm32` core), and the VS Code Wokwi extension for the local simulator. `build/` is a gitignored artifact directory, so run the build once before starting the simulator.
+
 ```powershell
 .\build.ps1
 ```
@@ -34,11 +36,13 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 
 ## Documentation & ADRs
 
+- [CONTEXT.md](CONTEXT.md) — Domain glossary: states, distance zones, modules, timing profiles, sleep vocabulary
 - [docs/architecture.md](docs/architecture.md) — Full ELEE426 architecture report, memory map, comms comparison, RMS math & timeline, HW/SW partitioning, and Wokwi deviations
 - [docs/fsm_diagram.mmd](docs/fsm_diagram.mmd) — Mermaid UML state diagram covering all 5 states, `prev_state` recovery, and sleep/wakeup paths
-- [docs/wokwi_verification.md](docs/wokwi_verification.md) — Reproducible step-by-step Wokwi end-to-end verification runbook
+- [docs/wokwi_verification.md](docs/wokwi_verification.md) — Reproducible step-by-step Wokwi end-to-end verification runbook, plus the documented claims ledger
 - [docs/defense_guide.md](docs/defense_guide.md) — Live demo checklist & oral defense Q&A cheat sheet
 - [docs/proposal_email.md](docs/proposal_email.md) — Topic proposal email for Dr. Hamagham Peter Ishaku (due Dec 10)
+- [docs/roadmap.md](docs/roadmap.md) — What is being fixed before the defense, what is deferred, and what is deliberately out of scope
 - **Architecture Decision Records:**
   - [docs/adr/0001-systick-scheduler-fallback.md](docs/adr/0001-systick-scheduler-fallback.md)
   - [docs/adr/0002-exti-plus-tim2-echo-capture.md](docs/adr/0002-exti-plus-tim2-echo-capture.md)

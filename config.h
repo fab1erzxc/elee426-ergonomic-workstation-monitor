@@ -13,7 +13,7 @@
 /* --- STM32F103C8 (Blue Pill) conflict-free hardware pin assignments --- */
 #ifdef ARDUINO
 #define CFG_PIN_LDR_ADC       PA0   /* ADC1_IN0: Photoresistor AO */
-#define CFG_PIN_US_ECHO       PA1   /* TIM2_CH2: HC-SR04 Echo Input Capture */
+#define CFG_PIN_US_ECHO       PA1   /* EXTI1 + TIM2->CNT (1 MHz) echo capture, ADR-0002 */
 #define CFG_PIN_US_TRIG       PA4   /* GPIO Out: HC-SR04 Trigger */
 #define CFG_PIN_LAMP_PWM      PA6   /* TIM3_CH1: White Desk Lamp PWM */
 #define CFG_PIN_UART_TX       PA9   /* USART1_TX: Serial Monitor RX */

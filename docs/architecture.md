@@ -95,7 +95,7 @@ On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`
 
 ## 3. Firmware Architecture & Signal Conditioning
 
-The codebase isolates pure-C application logic from Arduino/STM32 HAL calls so every control rule is host-testable under `gcc -std=c11 -Wall -Wextra -Werror -pedantic`:
+The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so the modules below are exercised on the host under `gcc -std=c11 -Wall -Wextra -Werror -pedantic`. The application rules that live in the HAL glue (`sketch.ino`: sleep polling throttle, heartbeat gating, wake-reason inference, LCD diff cache) are covered by the Wokwi end-to-end runbook instead:
 
 | File | Responsibility | Key Interfaces |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ The codebase isolates pure-C application logic from Arduino/STM32 HAL calls so e
 
 ## 5. Real-Time Scheduling & Rate Monotonic Analysis (RMS)
 
-### 5.1 Task Set & Liu–Layland Schedulability Proof
+### 5.1 Task Set & Liu–Layland Utilisation Check
 
 | Task / ISR | Trigger / Period ($T_i$) | Deadline ($D_i$) | Target WCET ($C_i$) | RMS Priority | Responsibility |
 | --- | --- | --- | --- | --- | --- |
@@ -161,7 +161,7 @@ $$U = \sum_{i=1}^{3} \frac{C_i}{T_i} = \frac{5}{100} + \frac{2}{200} + \frac{15}
 
 $$U_{\text{LL}}(3) = 3\left(2^{1/3} - 1\right) \approx 0.77976 \text{ (77.98%)}$$
 
-Since $U = 0.09 \le 0.7798$, the task set is **guaranteed schedulable** under Rate Monotonic Scheduling with a $68.98\%$ utilization safety margin.
+$U = 0.09 \le 0.7798$ leaves a $68.98\%$ margin against the Liu–Layland bound. That bound is derived for **preemptive** fixed-priority scheduling, while this firmware dispatches the same task set **cooperatively** in one context, so it is used here as a utilisation sanity check, not as a formal guarantee. The response-time estimates below are what actually bound latency, with $B_i$ as the longest single dispatch pass.
 
 **Worst-Case Response Time (including cooperative non-preemptive blocking $B_i \le C_3 = 15\text{ ms}$):**
 - $R_1 \le B_1 + C_1 = 15 + 5 = 20\text{ ms} \ll T_1 = 100\text{ ms}$
@@ -188,7 +188,7 @@ Display(P1)  [7-22]                                                             
 
 ### 5.3 FreeRTOS Synchronization Design vs Wokwi Cooperative Fallback (`ADR-0001`)
 
-- **Syllabus RTOS Architecture (preserved at git commit `3316dbb`):** Preemptive `STM32FreeRTOS` tasks scheduled via `vTaskDelayUntil`, using a FreeRTOS **mutex** (`xSemaphoreCreateMutex`) guarding shared `SensorData_t`, a **binary semaphore** (`xSemaphoreGiveFromISR`) waking control logic on `EXTI12`, and an **event queue** (`xQueueSend` of `FsmEvent_t`) decoupling `Task_ControlFSM` from `Task_DisplayTelemetry`.
+- **Syllabus RTOS Architecture (preserved at git commit `3316dbb`):** Preemptive `STM32FreeRTOS` tasks scheduled via `vTaskDelayUntil`, using a FreeRTOS **mutex** (`xSemaphoreCreateMutex`) guarding shared `SensorData_t`, and an **event queue** (`xQueueSend` of `FsmEvent_t`) decoupling `Task_ControlFSM` from `Task_DisplayTelemetry`. That commit is historical evidence of the RTOS design rather than a current code path: it contains no `EXTI12` handler and no `xSemaphoreGiveFromISR`.
 - **Verified Wokwi Emulator Deviation (`docs/adr/0001-systick-scheduler-fallback.md`):** An instrumented run on Wokwi `board-stm32-bluepill` proved `STM32FreeRTOS` (`ARM_CM3`) fails the NVIC priority-bit probe inside `xPortStartScheduler()` (`port.c:302/311`) and never dispatches `SVC 0` in `vPortStartFirstTask()` (falling into `prvTaskExitError`, `port.c:202`), while Wokwi omits `BASEPRI` (`BCA182-RoomMonitor` L-07/L-08).
 - **Applied PRD Fallback (`scheduler.c`):** `scheduler_add()` sorts tasks ascending by `period_ms` (RMS order) and `scheduler_update()` dispatches due slots on the `1 ms` `SysTick` (`millis()`) timebase with wraparound-safe `(int32_t)(now_ms - next_run_ms) >= 0` arithmetic and stall resync. Because all three tasks execute sequentially in one context, mutex/queue overhead is eliminated while preserving RMS ordering and `noInterrupts()`/`interrupts()` critical sections for ISR-shared buffers (`g_echoPulseUs`, `g_btnDebouncer`, `g_swUartRx`).
 
@@ -216,7 +216,7 @@ Display(P1)  [7-22]                                                             
   1. Lamp PWM forced to `0%`, Green/Red LEDs OFF, Buzzer OFF, LCD backlight OFF (`SLEEP MODE MM:SS`), Pomodoro countdown paused (`TMR` preserved).
   2. `Task_SensorAcquire` throttles ultrasonic/ADC polling from `100 ms` to `1000 ms` (`SENSOR_SLEEP_PERIOD_MS`).
   3. `loop()` executes ARM `__WFI()` (Wait For Interrupt), halting the Cortex-M3 clock until the next `SysTick` (`1 ms`) or `EXTI12` button edge.
-- **Physical Hardware Contrast (real STM32F103 vs Wokwi):** On physical silicon, true deep sleep uses `PWR->CR` (`PDDS`/`LPDS`) + `SCB->SCR |= SLEEPDEEP` to enter **Stop Mode** (gating `SysTick` and HSI/HSE/PLL clocks down to ~`20 µA`, waking strictly on `EXTI` lines or `RTC` Alarm), **DMA1** to stream `ADC1` without CPU wakeups, and **IWDG** (clocked by the independent `40 kHz` LSI RC oscillator) to reset hung tasks. Because Wokwi's `board-stm32-bluepill` does not simulate `PWR` Stop/Standby, `DMA`, `RTC`, or `IWDG` registers, those blocks are covered architecturally while software low-power behavior is fully demonstrated in simulation.
+- **Physical Hardware Contrast (real STM32F103 vs Wokwi):** On physical silicon, true deep sleep uses `PWR->CR` (`PDDS`/`LPDS`) + `SCB->SCR |= SLEEPDEEP` to enter **Stop Mode** (gating `SysTick` and HSI/HSE/PLL clocks down to ~`20 µA`, waking strictly on `EXTI` lines or `RTC` Alarm), **DMA1** to stream `ADC1` without CPU wakeups, and **IWDG** (clocked by the independent `40 kHz` LSI RC oscillator) to reset hung tasks. Because Wokwi's `board-stm32-bluepill` does not simulate `PWR` Stop/Standby, `DMA`, `RTC`, or `IWDG` registers, those blocks are covered architecturally, while the software low-power behaviour — output quiescing, `1000 ms` acquisition throttling and `__WFI()` in `loop()` — is exercised in simulation. Because `SysTick` keeps ticking at `1 kHz`, `__WFI()` wakes roughly every millisecond and saves no measurable energy; it is an architectural placeholder for the hardware Stop-mode design, not a power measurement.
 
 ### 7.2 Documented Wokwi `board-stm32-bluepill` Deviations (ADRs)
 
@@ -229,5 +229,5 @@ Display(P1)  [7-22]                                                             
 ## 8. Verification Summary
 
 - **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **39 / 39 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (10), `test_lighting` (7), `test_pomodoro` (7), and `test_sleep` (4).
-- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 errors / 0 project warnings** (`36,944 B` Flash / `56%`, `1,940 B` RAM / `9%`).
+- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`36,944 B` Flash / `56%`, `1,940 B` RAM / `9%`).
 - **Live Wokwi Simulation:** All 5 functional acceptance scenarios verified end-to-end in VS Code Wokwi across tickets `01–05` (see [docs/wokwi_verification.md](wokwi_verification.md)).
