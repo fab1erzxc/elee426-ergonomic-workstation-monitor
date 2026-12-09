@@ -1,0 +1,9 @@
+profiles:
+  bluepill:
+    fqbn: STMicroelectronics:stm32:GenF1:pnum=BLUEPILL_F103C8
+    platforms:
+      - platform: STMicroelectronics:stm32 (3.1.0)
+        platform_index_url: https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json
+    libraries:
+      - LiquidCrystal I2C (1.1.2)
+default_profile: bluepill

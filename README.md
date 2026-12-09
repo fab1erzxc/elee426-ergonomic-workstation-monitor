@@ -6,14 +6,27 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 
 ### Run Host Unit Tests & Cross-Compile STM32 Firmware
 
-**Requires:** a WSL distribution named `Ubuntu` with `gcc` and `arduino-cli` (plus the `STMicroelectronics:stm32` core), and the VS Code Wokwi extension for the local simulator. `build/` is a gitignored artifact directory, so run the build once before starting the simulator.
+**Requires:**
+- **Host tests:** `gcc` (`-std=c11`, verified on `gcc 15.2.0`) and GNU `make`.
+- **STM32 firmware:** `arduino-cli` (`1.6.0`, pinned in [scripts/build_stm32.sh](scripts/build_stm32.sh)). The STM32 core (`STMicroelectronics:stm32` `3.1.0`, including `xpack-arm-none-eabi-gcc@14.2.1-1.1`) and LCD library (`LiquidCrystal I2C` `1.1.2`) are pinned in [sketch.yaml](sketch.yaml) and [libraries.txt](libraries.txt); `arduino-cli` downloads the pinned profile dependencies on the first build.
+- **Windows wrapper & simulator:** WSL (pass `-WslDistro <name>` or set `$env:WSL_DISTRO`; defaults to `Ubuntu`) for [build.ps1](build.ps1), and the VS Code Wokwi extension for the local simulator.
+
+`build/` (`build/sketch.ino.bin`, `build/sketch.ino.elf`) is a gitignored build artifact, not checked into the repository — run the build once before starting the local simulator.
 
 ```powershell
-.\build.ps1
+.\build.ps1                         # defaults to WSL distro 'Ubuntu' (or $env:WSL_DISTRO)
+.\build.ps1 -WslDistro Ubuntu-24.04 # override WSL distribution
+```
+
+Or directly inside WSL / Linux:
+
+```bash
+make -C tests test
+./scripts/build_stm32.sh
 ```
 
 - Runs `39` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
-- Builds STM32F103C8 firmware via `arduino-cli` (`build/sketch.ino.bin`, `build/sketch.ino.elf`).
+- Builds STM32F103C8 firmware via `arduino-cli` using the pinned `bluepill` profile in [sketch.yaml](sketch.yaml) (`build/sketch.ino.bin`, `build/sketch.ino.elf`).
 
 ### Simulate in Wokwi
 
@@ -32,6 +45,8 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 | [fsm.h](fsm.h) / [fsm.c](fsm.c) | 50 ms button debouncer, distance zone classifier, 5-state FSM & Pomodoro timer |
 | [telemetry.h](telemetry.h) / [telemetry.c](telemetry.c) | LCD/UART formatters, `DEMO`/`NORMAL`/`TOGGLE` parser, `9600`-baud `EXTI10` SW RX (`ADR-0003`) |
 | [tests/](tests/) | Standalone C host test suite (`39/39` passing across 6 test binaries) |
+| [build.ps1](build.ps1) / [scripts/build_stm32.sh](scripts/build_stm32.sh) | Portable WSL build wrapper and STM32 `arduino-cli` build script (`arduino-cli 1.6.0`) |
+| [sketch.yaml](sketch.yaml) / [libraries.txt](libraries.txt) | Pinned `STMicroelectronics:stm32` (`3.1.0`) core and `LiquidCrystal I2C` (`1.1.2`) versions |
 | [diagram.json](diagram.json) / [wokwi.toml](wokwi.toml) | Wokwi Blue Pill circuit definition and local simulator configuration |
 
 ## Documentation & ADRs

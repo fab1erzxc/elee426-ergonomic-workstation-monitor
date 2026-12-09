@@ -8,11 +8,11 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 
 ### Option A — Local Build + VS Code Wokwi Extension (Recommended)
 
-1. Run the host C test suite and STM32 cross-compile:
+1. Run the host C test suite and STM32 cross-compile (uses the pinned `STMicroelectronics:stm32@3.1.0` core and `LiquidCrystal I2C@1.1.2` library in [sketch.yaml](../sketch.yaml); pass `-WslDistro <name>` if your WSL distro is not `Ubuntu`):
    ```powershell
    .\build.ps1
    ```
-   Expected result: `39/39` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 7, `test_sleep` 4) and `build/sketch.ino.bin` compiles cleanly.
+   Expected result: `39/39` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 7, `test_sleep` 4) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
 2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
 
 ### Option B — Browser Wokwi (Zero Local Toolchain)
