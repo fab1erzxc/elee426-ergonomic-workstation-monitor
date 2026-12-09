@@ -56,9 +56,24 @@ typedef struct {
     SystemOutputs_t outputs;
 } SystemContext_t;
 
+typedef enum {
+    FSM_CAUSE_NONE = 0,
+    FSM_CAUSE_SHORT_PRESS_START,
+    FSM_CAUSE_SHORT_PRESS_PAUSE,
+    FSM_CAUSE_LONG_HOLD_RESET,
+    FSM_CAUSE_POSTURE_GRACE_EXPIRED,
+    FSM_CAUSE_POSTURE_RECOVERED,
+    FSM_CAUSE_WORK_COMPLETED,
+    FSM_CAUSE_BREAK_COMPLETED,
+    FSM_CAUSE_AWAY_TIMEOUT,
+    FSM_CAUSE_PROXIMITY_WAKE,
+    FSM_CAUSE_BUTTON_WAKE
+} FsmCause_t;
+
 typedef struct {
     SystemState_t from_state;
     SystemState_t to_state;
+    FsmCause_t cause;
 } FsmEvent_t;
 
 #ifdef __cplusplus

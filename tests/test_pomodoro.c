@@ -474,6 +474,120 @@ static int test_pomodoro_break_interruption_never_leaks_remainder_to_work(void) 
     return 0;
 }
 
+static int test_fsm_button_returns_transition_events_and_causes(void) {
+    SystemContext_t ctx;
+    FsmEvent_t evt;
+
+    fsm_init(&ctx, true);
+
+    /* Ignored BTN_EVENT_NONE reports FSM_CAUSE_NONE */
+    evt = fsm_handle_button(&ctx, BTN_EVENT_NONE, 100U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    /* Short press start: IDLE -> WORK_FOCUS (SHORT_PRESS_START) */
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 1000U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_SHORT_PRESS_START, evt.cause);
+
+    /* Short press pause: WORK_FOCUS -> IDLE (SHORT_PRESS_PAUSE) */
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 2000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_SHORT_PRESS_PAUSE, evt.cause);
+
+    /* Long-hold reset already in IDLE: IDLE -> IDLE still carries LONG_HOLD_RESET */
+    evt = fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 3000U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_LONG_HOLD_RESET, evt.cause);
+
+    /* Long-hold reset from WORK_FOCUS: WORK_FOCUS -> IDLE (LONG_HOLD_RESET) */
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 3500U);
+    evt = fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 5000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_LONG_HOLD_RESET, evt.cause);
+
+    /* Short press during POSTURE_WARNING toggles prev_state & reports cause without changing state */
+    ctx.state = STATE_POSTURE_WARNING;
+    ctx.prev_state = STATE_WORK_FOCUS;
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 6000U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.from_state);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_SHORT_PRESS_PAUSE, evt.cause);
+
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 6200U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.from_state);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_SHORT_PRESS_START, evt.cause);
+
+    /* Short press in BREAK_TIME is ignored (FSM_CAUSE_NONE) */
+    ctx.state = STATE_BREAK_TIME;
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 7000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.from_state);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    /* Button wake from LOW_POWER_SLEEP (short or long) -> IDLE (BUTTON_WAKE) */
+    ctx.state = STATE_LOW_POWER_SLEEP;
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 8000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_BUTTON_WAKE, evt.cause);
+
+    ctx.state = STATE_LOW_POWER_SLEEP;
+    evt = fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 9000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_BUTTON_WAKE, evt.cause);
+
+    return 0;
+}
+
+static int test_fsm_step_reports_work_and_break_completion_events(void) {
+    SystemContext_t ctx;
+    SensorData_t s;
+    FsmEvent_t evt;
+
+    /* WORK_FOCUS -> BREAK_TIME (WORK_COMPLETED) -> IDLE (BREAK_COMPLETED) */
+    fsm_init(&ctx, true);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_good_sample(0U);
+    evt = fsm_step(&ctx, &s, 0U);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    s = make_good_sample(25000U);
+    evt = fsm_step(&ctx, &s, 25000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_WORK_COMPLETED, evt.cause);
+
+    s = make_good_sample(30000U);
+    evt = fsm_step(&ctx, &s, 30000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_BREAK_COMPLETED, evt.cause);
+
+    /* Work completion while inside POSTURE_WARNING also reports POSTURE_WARNING -> BREAK_TIME (WORK_COMPLETED) */
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 31000U);
+    s = make_too_close_sample(31000U);
+    fsm_step(&ctx, &s, 31000U);
+    s = make_too_close_sample(34000U);
+    fsm_step(&ctx, &s, 34000U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, ctx.state);
+
+    s = make_too_close_sample(56000U);
+    evt = fsm_step(&ctx, &s, 56000U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.from_state);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_WORK_COMPLETED, evt.cause);
+
+    return 0;
+}
+
 int main(void) {
     printf("Running pomodoro & EXTI host tests:\n");
     RUN_TEST(test_button_debounces_glitches_and_classifies_short_vs_long_hold);
@@ -485,5 +599,7 @@ int main(void) {
     RUN_TEST(test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit);
     RUN_TEST(test_pomodoro_countdown_preserves_remainder_across_long_tick);
     RUN_TEST(test_pomodoro_break_interruption_never_leaks_remainder_to_work);
+    RUN_TEST(test_fsm_button_returns_transition_events_and_causes);
+    RUN_TEST(test_fsm_step_reports_work_and_break_completion_events);
     TEST_SUMMARY();
 }

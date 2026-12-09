@@ -51,13 +51,15 @@ void fsm_init(SystemContext_t *ctx, bool demo_mode);
 
 /**
  * Evaluate one deterministic control step over sensor inputs at timestamp now_ms.
+ * Returns the resulting transition event (cause == FSM_CAUSE_NONE if unchanged).
  */
-void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms);
+FsmEvent_t fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms);
 
 /**
  * Apply a debounced pushbutton event (short start/pause or long 1.5s reset).
+ * Returns the resulting transition/action event (cause == FSM_CAUSE_NONE if ignored).
  */
-void fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_ms);
+FsmEvent_t fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_ms);
 
 /**
  * Switch between DEMO (true) and NORMAL (false) timing profiles at runtime.

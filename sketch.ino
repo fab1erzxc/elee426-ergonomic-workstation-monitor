@@ -243,10 +243,31 @@ static void Task_SensorAcquire(uint32_t now_ms) {
     hal_trigger_ultrasonic();
 }
 
+static void hal_emit_fsm_event(const FsmEvent_t *evt) {
+    if (evt == nullptr || evt->cause == FSM_CAUSE_NONE) {
+        return;
+    }
+
+    char evt_buf[96];
+    if (telemetry_format_fsm_event(evt_buf, sizeof(evt_buf), evt) > 0) {
+        Serial.println(evt_buf);
+    }
+
+    if (evt->cause == FSM_CAUSE_AWAY_TIMEOUT) {
+        Serial.println("[EVT] ENTER_LOW_POWER");
+    } else if (evt->cause == FSM_CAUSE_BUTTON_WAKE) {
+        Serial.println("[EVT] WAKEUP: BUTTON");
+    } else if (evt->cause == FSM_CAUSE_PROXIMITY_WAKE) {
+        Serial.println("[EVT] WAKEUP: PROXIMITY");
+    }
+
+    hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+}
+
 /**
  * Slot 2: Period 200 ms | RMS priority Medium (2).
- * Evaluates the FSM step, drives actuators, logs [EVT] transitions, and
- * refreshes the LCD immediately on state changes.
+ * Evaluates the FSM step, drives actuators, logs [EVT] transitions from the
+ * reported FsmEvent_t, and refreshes the LCD immediately on reported causes.
  */
 static void Task_ControlFSM(uint32_t now_ms) {
     static bool first_run = true;
@@ -256,32 +277,18 @@ static void Task_ControlFSM(uint32_t now_ms) {
     ButtonEvent_t btn_evt = button_poll(&g_btnDebouncer, now_ms);
     interrupts();
 
-    SystemState_t before_state = g_ctx.state;
+    FsmEvent_t btn_transition = { g_ctx.state, g_ctx.state, FSM_CAUSE_NONE };
     if (btn_evt != BTN_EVENT_NONE) {
-        fsm_handle_button(&g_ctx, btn_evt, now_ms);
         Serial.print("[EVT] BTN: ");
         Serial.println((btn_evt == BTN_EVENT_LONG_HOLD) ? "LONG_HOLD (reset)" : "SHORT_PRESS");
+        btn_transition = fsm_handle_button(&g_ctx, btn_evt, now_ms);
     }
 
-    fsm_step(&g_ctx, &g_sensors, now_ms);
+    FsmEvent_t step_transition = fsm_step(&g_ctx, &g_sensors, now_ms);
     hal_apply_outputs(&g_ctx.outputs);
 
-    if (g_ctx.state != before_state) {
-        Serial.print("[EVT] FSM: ");
-        Serial.print(telemetry_state_name(before_state));
-        Serial.print(" -> ");
-        Serial.println(telemetry_state_name(g_ctx.state));
-        if (g_ctx.state == STATE_LOW_POWER_SLEEP) {
-            Serial.println("[EVT] ENTER_LOW_POWER");
-        } else if (before_state == STATE_LOW_POWER_SLEEP) {
-            Serial.println((btn_evt != BTN_EVENT_NONE)
-                               ? "[EVT] WAKEUP: BUTTON"
-                               : "[EVT] WAKEUP: PROXIMITY");
-        }
-        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
-    } else if (btn_evt != BTN_EVENT_NONE) {
-        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
-    }
+    hal_emit_fsm_event(&btn_transition);
+    hal_emit_fsm_event(&step_transition);
 }
 
 static void hal_process_uart_byte(char ch) {

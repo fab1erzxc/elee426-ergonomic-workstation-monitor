@@ -301,6 +301,80 @@ static int test_telemetry_formats_sleep_mode_lcd_and_uart(void) {
     return 0;
 }
 
+static int test_fsm_step_reports_away_sleep_and_both_wake_causes(void) {
+    SystemContext_t ctx;
+    SensorData_t s;
+    FsmEvent_t evt;
+
+    /* Away timeout from WORK_FOCUS -> LOW_POWER_SLEEP (AWAY_TIMEOUT) */
+    fsm_init(&ctx, true);
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    ASSERT_EQ_INT(FSM_CAUSE_SHORT_PRESS_START, evt.cause);
+
+    s = make_sample(150U, true, 2005U, 1000U);
+    evt = fsm_step(&ctx, &s, 1000U);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    s = make_sample(150U, true, 2005U, 9000U);
+    evt = fsm_step(&ctx, &s, 9000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_AWAY_TIMEOUT, evt.cause);
+
+    /* Staying in hysteresis during sleep reports no transition */
+    s = make_sample(115U, true, 2005U, 10000U);
+    evt = fsm_step(&ctx, &s, 10000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.from_state);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    /* Proximity wake: LOW_POWER_SLEEP -> IDLE (PROXIMITY_WAKE) */
+    s = make_sample(70U, true, 2005U, 11000U);
+    evt = fsm_step(&ctx, &s, 11000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_PROXIMITY_WAKE, evt.cause);
+
+    /* Enter sleep again, then button wake while still away -> BUTTON_WAKE */
+    s = make_sample(150U, true, 2005U, 12000U);
+    fsm_step(&ctx, &s, 12000U);
+    s = make_sample(150U, true, 2005U, 20000U);
+    evt = fsm_step(&ctx, &s, 20000U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_AWAY_TIMEOUT, evt.cause);
+
+    evt = fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 21000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_BUTTON_WAKE, evt.cause);
+
+    /* Subsequent step on same tick does not re-emit wake */
+    evt = fsm_step(&ctx, &s, 21000U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    /* Coinciding work completion and away timeout emit WORK_COMPLETED first, then AWAY_TIMEOUT */
+    fsm_init(&ctx, true);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_sample(150U, true, 2005U, 17000U);
+    fsm_step(&ctx, &s, 17000U); /* 17 s elapsed (8 s left), away starts at 17000 */
+    s = make_sample(150U, true, 2005U, 25000U);
+    evt = fsm_step(&ctx, &s, 25000U); /* work completes AND away == 8 s */
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_WORK_COMPLETED, evt.cause);
+
+    s = make_sample(150U, true, 2005U, 25200U);
+    evt = fsm_step(&ctx, &s, 25200U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, evt.from_state);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_AWAY_TIMEOUT, evt.cause);
+
+    return 0;
+}
+
 int main(void) {
     printf("Running low-power sleep & wakeup host tests:\n");
     RUN_TEST(test_fsm_away_timeout_transitions_any_awake_state_to_sleep);
@@ -308,5 +382,6 @@ int main(void) {
     RUN_TEST(test_fsm_button_wakes_sleep_into_paused_idle_and_resumes);
     RUN_TEST(test_fsm_normal_break_sleep_wake_starts_full_work_session);
     RUN_TEST(test_telemetry_formats_sleep_mode_lcd_and_uart);
+    RUN_TEST(test_fsm_step_reports_away_sleep_and_both_wake_causes);
     TEST_SUMMARY();
 }

@@ -12,7 +12,7 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    ```powershell
    .\build.ps1
    ```
-   Expected result: `44/44` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 12, `test_lighting` 7, `test_pomodoro` 9, `test_sleep` 5) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
+   Expected result: `49/49` host tests pass (`test_baseline` 5, `test_scheduler` 7, `test_posture` 13, `test_lighting` 7, `test_pomodoro` 11, `test_sleep` 6) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
 2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
 
 ### Option B — Browser Wokwi (Zero Local Toolchain)
@@ -54,13 +54,13 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    - State remains `IDLE`, Green LED remains **ON**, no buzzer sound.
    - *(Optional spike check)*: briefly flicking `< 45 cm` for `< 3 s` and returning to `70 cm` resets the grace timer without alerting.
 3. **After `3 s` continuous `< 45 cm`:**
-   - Serial prints `[EVT] FSM: IDLE -> POSTURE_WARNING`.
+   - Serial prints `[EVT] FSM: IDLE -> POSTURE_WARNING (POSTURE_GRACE_EXPIRED)`.
    - LCD Row 1 changes to `POSTURE! 00:25`, Row 2 shows `D:030cm L:024%`.
    - Green LED turns **OFF**, Red LED (`led_red`, `PB1`) turns **ON**.
    - Piezo buzzer (`bz1`, `PB8`) emits a short **double-beep** (`2 x 180 ms`) immediately and repeats every `5 s`.
 4. **Recovery & Neutral Hysteresis:**
    - Drag `us1` to `115 cm` (`111–120 cm` neutral band) or `70 cm` (`45–110 cm`).
-   - Serial immediately prints `[EVT] FSM: POSTURE_WARNING -> IDLE`.
+   - Serial immediately prints `[EVT] FSM: POSTURE_WARNING -> IDLE (POSTURE_RECOVERED)`.
    - Red LED turns **OFF**, buzzer stops, Green LED turns **ON**, LCD restores `IDLE     00:25`.
 
 ---
@@ -83,22 +83,22 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 ### 4A. Short Press Start/Pause, Posture Continuity & Break Cycle
 
 1. Press `btn1` (`PB12`) briefly (`< 1.5 s`):
-   - Serial logs `[EVT] BTN: SHORT_PRESS` and `[EVT] FSM: IDLE -> WORK_FOCUS`.
+   - Serial logs `[EVT] BTN: SHORT_PRESS` and `[EVT] FSM: IDLE -> WORK_FOCUS (SHORT_PRESS_START)`.
    - LCD shows `WORK     00:25` counting down (`24`, `23`, ...).
-2. Press `btn1` briefly again to pause (`WORK_FOCUS -> IDLE`, `TMR` preserved); press once more to resume.
+2. Press `btn1` briefly again to pause (`WORK_FOCUS -> IDLE (SHORT_PRESS_PAUSE)`, `TMR` preserved); press once more to resume.
 3. While in `WORK_FOCUS`, slide `us1` `< 45 cm` for `3 s`:
    - Enters `POSTURE_WARNING`, **countdown `TMR` keeps decrementing** on LCD/UART.
-   - Return `us1` to `70 cm` -> automatically restores `WORK_FOCUS`.
+   - Return `us1` to `70 cm` -> automatically restores `WORK_FOCUS` (`POSTURE_RECOVERED`).
 4. Let `WORK_FOCUS` reach `00:00`:
-   - Buzzer sounds a `400 ms` chime; Serial logs `[EVT] FSM: WORK_FOCUS -> BREAK_TIME`.
+   - Buzzer sounds a `400 ms` chime; Serial logs `[EVT] FSM: WORK_FOCUS -> BREAK_TIME (WORK_COMPLETED)`.
    - LCD shows `BREAK    00:05`; Green LED blinks at `1 Hz`, sampled on the `200 ms` control tick (`~600 ms` ON / `~400 ms` OFF).
-   - After `5 s`, buzzer chimes `400 ms` and FSM returns to `IDLE` (`00:25`).
+   - After `5 s`, buzzer chimes `400 ms` and FSM logs `[EVT] FSM: BREAK_TIME -> IDLE (BREAK_COMPLETED)` (`00:25`).
 
 ### 4B. Immediate `1.5 s` Long-Hold Reset
 
 1. Start `WORK_FOCUS` (`btn1` short press) and let it tick down (e.g., `00:18`).
 2. Press and **hold** `btn1` for `>= 1.5 s`:
-   - Immediately at `1.5 s` (before releasing if held), buzzer chimes `400 ms`, Serial logs `[EVT] BTN: LONG_HOLD (reset)` and `[EVT] FSM: WORK_FOCUS -> IDLE`, and `TMR` reloads to `00:25`.
+   - Immediately at `1.5 s` (before releasing if held), buzzer chimes `400 ms`, Serial logs `[EVT] BTN: LONG_HOLD (reset)` and `[EVT] FSM: WORK_FOCUS -> IDLE (LONG_HOLD_RESET)`, and `TMR` reloads to `00:25`.
 
 ### 4C. Runtime UART Mode Toggle (`9600`-baud `EXTI10` RX)
 
@@ -111,13 +111,13 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 
 1. Start `WORK_FOCUS` (note remaining `TMR`, e.g., `00:20`).
 2. Drag `us1` `> 120 cm` (e.g., `150 cm`) and wait `8 s` (`T_AWAY_TIMEOUT` in demo mode):
-   - Serial logs `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP` and `[EVT] ENTER_LOW_POWER`.
+   - Serial logs `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP (AWAY_TIMEOUT)` and `[EVT] ENTER_LOW_POWER`.
    - `led_lamp` (`PWM=0%`), `led_green`, `led_red`, and `bz1` all turn **OFF**.
    - LCD backlight turns **OFF** and Row 1 displays `SLEEP MODE 00:12` (paused `TMR` preserved).
 3. Drag `us1` into the `111–120 cm` hysteresis band (e.g., `115 cm`) for several seconds:
    - System stays in `LOW_POWER_SLEEP`; `TICK=...` continues every `1000 ms`, confirming `__WFI()` wakes cleanly on `SysTick` without stalling.
-4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
-5. **Wakeup Path 2 (Button `EXTI12`):** Trigger sleep again (even while `us1` remains `> 120 cm`), then press `btn1` -> Serial logs `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: BUTTON`, restoring paused `IDLE`.
+4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE (PROXIMITY_WAKE)` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
+5. **Wakeup Path 2 (Button `EXTI12`):** Trigger sleep again (even while `us1` remains `> 120 cm`), then press `btn1` -> Serial logs `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE (BUTTON_WAKE)`, `[EVT] WAKEUP: BUTTON`, restoring paused `IDLE`.
 
 ---
 
@@ -137,8 +137,8 @@ Every checkable claim in the docs is verified with the command below. Re-run thi
 
 | Claim | Check | Expected | Verified |
 | --- | --- | --- | --- |
-| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 44 tests total (4/7/12/7/9/5) | 2026-12-09 |
-| Firmware footprint | `./scripts/build_stm32.sh` | `37324` B Flash (56%), `1952` B RAM (9%) | 2026-12-09 |
+| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 49 tests total (5/7/13/7/11/6) | 2026-12-09 |
+| Firmware footprint | `./scripts/build_stm32.sh` | `37792` B Flash (57%), `1952` B RAM (9%) | 2026-12-09 |
 | Compiler warnings | same build | no compiler warnings; one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target | 2026-12-09 |
 | Reference RTOS commit | `git show 3316dbb:sketch.ino \| grep -c xSemaphoreCreateMutex` | `1` — and `0` for `xSemaphoreGiveFromISR` | 2026-12-09 |
 | Echo capture mechanism | ADR-0002 + the echo-pin comment in `config.h` | `EXTI1` + `TIM2->CNT` at 1 MHz, not Input Capture | 2026-12-09 |

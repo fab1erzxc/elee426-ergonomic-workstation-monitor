@@ -208,39 +208,59 @@ static void trigger_chime(SystemContext_t *ctx, uint32_t now_ms) {
     ctx->outputs.buzzer_active = true;
 }
 
-void fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_ms) {
-    if (ctx == NULL || event == BTN_EVENT_NONE) {
-        return;
+static FsmEvent_t make_fsm_event(SystemState_t from_state,
+                                 SystemState_t to_state,
+                                 FsmCause_t cause) {
+    FsmEvent_t evt;
+    evt.from_state = from_state;
+    evt.to_state = to_state;
+    evt.cause = cause;
+    return evt;
+}
+
+static FsmCause_t toggle_work_state(SystemContext_t *ctx,
+                                    SystemState_t *state_slot,
+                                    uint32_t now_ms) {
+    if (*state_slot == STATE_WORK_FOCUS) {
+        pomodoro_pause(&ctx->pomodoro, now_ms);
+        *state_slot = STATE_IDLE;
+        return FSM_CAUSE_SHORT_PRESS_PAUSE;
+    }
+    pomodoro_start_work(&ctx->pomodoro, now_ms);
+    *state_slot = STATE_WORK_FOCUS;
+    return FSM_CAUSE_SHORT_PRESS_START;
+}
+
+FsmEvent_t fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_ms) {
+    if (ctx == NULL) {
+        return make_fsm_event(STATE_IDLE, STATE_IDLE, FSM_CAUSE_NONE);
+    }
+
+    SystemState_t from_state = ctx->state;
+    if (event == BTN_EVENT_NONE) {
+        return make_fsm_event(from_state, from_state, FSM_CAUSE_NONE);
     }
 
     if (ctx->state == STATE_LOW_POWER_SLEEP) {
         wake_to_idle(ctx);
-        return;
+        return make_fsm_event(from_state, ctx->state, FSM_CAUSE_BUTTON_WAKE);
     }
 
     if (event == BTN_EVENT_LONG_HOLD) {
         wake_to_idle(ctx);
         pomodoro_reset(&ctx->pomodoro);
         trigger_chime(ctx, now_ms);
-        return;
+        return make_fsm_event(from_state, ctx->state, FSM_CAUSE_LONG_HOLD_RESET);
     }
 
     /* BTN_EVENT_SHORT_PRESS */
-    if (ctx->state == STATE_IDLE) {
-        pomodoro_start_work(&ctx->pomodoro, now_ms);
-        ctx->state = STATE_WORK_FOCUS;
-    } else if (ctx->state == STATE_WORK_FOCUS) {
-        pomodoro_pause(&ctx->pomodoro, now_ms);
-        ctx->state = STATE_IDLE;
+    FsmCause_t cause = FSM_CAUSE_NONE;
+    if (ctx->state == STATE_IDLE || ctx->state == STATE_WORK_FOCUS) {
+        cause = toggle_work_state(ctx, &ctx->state, now_ms);
     } else if (ctx->state == STATE_POSTURE_WARNING) {
-        if (ctx->prev_state == STATE_WORK_FOCUS) {
-            pomodoro_pause(&ctx->pomodoro, now_ms);
-            ctx->prev_state = STATE_IDLE;
-        } else {
-            pomodoro_start_work(&ctx->pomodoro, now_ms);
-            ctx->prev_state = STATE_WORK_FOCUS;
-        }
+        cause = toggle_work_state(ctx, &ctx->prev_state, now_ms);
     }
+    return make_fsm_event(from_state, ctx->state, cause);
 }
 
 bool fsm_set_demo_mode(SystemContext_t *ctx, bool demo_mode) {
@@ -269,10 +289,13 @@ static void enter_idle_from_break(SystemContext_t *ctx, uint32_t now_ms) {
     trigger_chime(ctx, now_ms);
 }
 
-void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms) {
+FsmEvent_t fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms) {
     if (ctx == NULL) {
-        return;
+        return make_fsm_event(STATE_IDLE, STATE_IDLE, FSM_CAUSE_NONE);
     }
+
+    SystemState_t from_state = ctx->state;
+    FsmCause_t cause = FSM_CAUSE_NONE;
 
     if (ctx->state == STATE_LOW_POWER_SLEEP) {
         if (!is_proximity_wakeup(sensors)) {
@@ -280,16 +303,19 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
             ctx->posture_bad_active = false;
             apply_sleep_outputs(&ctx->outputs);
             update_adaptive_lamp(ctx, sensors);
-            return;
+            return make_fsm_event(from_state, ctx->state, FSM_CAUSE_NONE);
         }
         wake_to_idle(ctx);
+        cause = FSM_CAUSE_PROXIMITY_WAKE;
     }
 
     PomodoroEvent_t pomo_evt = pomodoro_tick(&ctx->pomodoro, now_ms);
     if (pomo_evt == POMODORO_EVT_WORK_COMPLETED) {
         enter_break_time(ctx, now_ms);
+        cause = FSM_CAUSE_WORK_COMPLETED;
     } else if (pomo_evt == POMODORO_EVT_BREAK_COMPLETED) {
         enter_idle_from_break(ctx, now_ms);
+        cause = FSM_CAUSE_BREAK_COMPLETED;
     }
 
     DistanceZone_t zone = (sensors != NULL)
@@ -304,8 +330,10 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
         if (!ctx->away_active) {
             ctx->away_active = true;
             ctx->away_start_ms = now_ms;
-        } else if ((uint32_t)(now_ms - ctx->away_start_ms) >= away_timeout_ms(pomodoro_is_demo_mode(&ctx->pomodoro))) {
+        } else if (cause == FSM_CAUSE_NONE &&
+                   (uint32_t)(now_ms - ctx->away_start_ms) >= away_timeout_ms(pomodoro_is_demo_mode(&ctx->pomodoro))) {
             enter_low_power_sleep(ctx, now_ms);
+            cause = FSM_CAUSE_AWAY_TIMEOUT;
         }
     } else {
         ctx->away_active = false;
@@ -324,12 +352,14 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
                 ctx->posture_bad_active = false;
                 ctx->posture_alert_start_ms = now_ms;
                 apply_posture_warning_outputs(&ctx->outputs, 0U);
+                cause = FSM_CAUSE_POSTURE_GRACE_EXPIRED;
             }
         }
     } else if (ctx->state == STATE_POSTURE_WARNING) {
         if (zone == ZONE_NORMAL || zone == ZONE_HYSTERESIS) {
             ctx->state = (ctx->prev_state == STATE_WORK_FOCUS) ? STATE_WORK_FOCUS : STATE_IDLE;
             apply_awake_normal_outputs(&ctx->outputs);
+            cause = FSM_CAUSE_POSTURE_RECOVERED;
         } else {
             apply_posture_warning_outputs(&ctx->outputs,
                                           (uint32_t)(now_ms - ctx->posture_alert_start_ms));
@@ -347,4 +377,5 @@ void fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t now_ms
     }
 
     update_adaptive_lamp(ctx, sensors);
+    return make_fsm_event(from_state, ctx->state, cause);
 }

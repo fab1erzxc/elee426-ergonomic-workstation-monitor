@@ -92,25 +92,25 @@ On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`
 | `USART1` | APB2 | `0x4001_3800` | Hardware `115200 8N1` serial TX on `PA9` (`SR`, `DR`, `BRR`, `CR1`) |
 | `SysTick` / `NVIC` | PPB | `0xE000_E010` / `0xE000_E100` | `1 ms` monotonic `millis()` tick driving the RMS scheduler; `WFI` wake-up source |
 
-**Compiled Footprint (`build/sketch.ino.elf`):** `37,324 B` Flash (`56%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
+**Compiled Footprint (`build/sketch.ino.elf`):** `37,792 B` Flash (`57%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
 
 ---
 
 ## 3. Firmware Architecture & Signal Conditioning
 
-The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so the modules below are exercised on the host under `gcc -std=c11 -Wall -Wextra -Werror -pedantic`. The application rules that live in the HAL glue (`sketch.ino`: sleep polling throttle, heartbeat gating, wake-reason inference, LCD diff cache) are covered by the Wokwi end-to-end runbook instead:
+The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so the modules below are exercised on the host under `gcc -std=c11 -Wall -Wextra -Werror -pedantic`. The remaining application rules that live in the HAL glue (`sketch.ino`: sleep polling throttle, heartbeat gating, LCD diff cache) are covered by the Wokwi end-to-end runbook instead:
 
 | File | Responsibility | Key Interfaces |
 | --- | --- | --- |
 | `config.h` | Pin map, RMS periods, thresholds, `DEMO_MODE` macro | `TASK_PERIOD_*`, `DIST_*`, `POSTURE_*`, `AWAY_*`, `LUX_*` |
-| `types.h` | Domain enums & state structures | `SystemState_t`, `DistanceZone_t`, `SensorData_t`, `SystemContext_t` |
+| `types.h` | Domain enums, transition event & state structures | `SystemState_t`, `DistanceZone_t`, `FsmCause_t`, `FsmEvent_t`, `SensorData_t`, `SystemContext_t` |
 | `scheduler.c/.h` | RMS-sorted cooperative slot dispatcher (`millis()`) | `scheduler_init`, `scheduler_add`, `scheduler_update` |
 | `sensors.c/.h` | Ultrasonic conversion, median-3 filter, 5-pt LDR avg | `sensors_pulse_us_to_cm`, `sensors_update`, `sensors_lux_filter_push` |
 | `echo_capture.c/.h` | Non-blocking `EXTI1` + `TIM2->CNT` echo capture state machine & 65 ms wrap guard | `echo_capture_init`, `echo_capture_arm`, `echo_capture_edge`, `echo_capture_overflow`, `echo_capture_take` |
 | `actuators.c/.h` | Inverse LDR->PWM map, `±2%` deadband, `±5%` slew, double-beep | `actuators_lux_adc_to_pwm_pct`, `actuators_apply_pwm_deadband`, `actuators_slew_limit_pwm` |
-| `fsm.c/.h` | EXTI debounce, zone classifier, posture/sleep/work-break FSM | `button_isr_edge`, `button_poll`, `fsm_step`, `fsm_handle_button`, `fsm_set_demo_mode` |
+| `fsm.c/.h` | EXTI debounce, zone classifier, posture/sleep/work-break FSM returning `FsmEvent_t` | `button_isr_edge`, `button_poll`, `fsm_step`, `fsm_handle_button`, `fsm_set_demo_mode` |
 | `pomodoro.c/.h` | Independent work/break phase counters, drift-free 1 s tick, profile reload rule | `pomodoro_init`, `pomodoro_start_work`, `pomodoro_start_break`, `pomodoro_pause`, `pomodoro_cancel_break`, `pomodoro_reset`, `pomodoro_tick`, `pomodoro_set_demo_mode`, `pomodoro_remaining_sec` |
-| `telemetry.c/.h` | `16x2` LCD & UART formatters, CLI parser, `9600` SW UART RX | `telemetry_format_lcd`, `telemetry_format_uart_status`, `telemetry_format_mode_event`, `sw_uart_rx_*`, `telemetry_uart_cmd_*` |
+| `telemetry.c/.h` | `16x2` LCD & UART formatters (incl. `[EVT] FSM: ...`), CLI parser, `9600` SW UART RX | `telemetry_format_lcd`, `telemetry_format_uart_status`, `telemetry_format_fsm_event`, `telemetry_format_mode_event`, `sw_uart_rx_*`, `telemetry_uart_cmd_*` |
 | `sketch.ino` | Hardware init, ISRs (`EXTI1/10/12`, `TIM2` OVF), RMS task wiring | `setup()`, `loop()`, `Task_SensorAcquire`, `Task_ControlFSM`, `Task_DisplayTelemetry` |
 
 ### 3.1 Sensor Filtering & Control Algorithms
@@ -234,6 +234,6 @@ Display(P1)  [7-22]                                                             
 
 ## 8. Verification Summary
 
-- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **44 / 44 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (12), `test_lighting` (7), `test_pomodoro` (9), and `test_sleep` (5).
-- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 project compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`37,324 B` Flash / `56%`, `1,952 B` RAM / `9%`).
+- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **49 / 49 passing** across `test_baseline` (5), `test_scheduler` (7), `test_posture` (13), `test_lighting` (7), `test_pomodoro` (11), and `test_sleep` (6).
+- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 project compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`37,792 B` Flash / `57%`, `1,952 B` RAM / `9%`).
 - **Live Wokwi Simulation:** All 5 functional acceptance scenarios verified end-to-end in VS Code Wokwi across tickets `01–05` (see [docs/wokwi_verification.md](wokwi_verification.md)).

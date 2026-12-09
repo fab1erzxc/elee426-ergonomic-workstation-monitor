@@ -79,6 +79,16 @@ typedef struct {
 const char *telemetry_state_name(SystemState_t state);
 
 /**
+ * Format an FSM transition event line on state change:
+ *   [EVT] FSM: <FROM> -> <TO> (<CAUSE>)
+ * Returns length written (> 0) on a state change, 0 when cause == FSM_CAUSE_NONE
+ * or from_state == to_state (suppresses X -> X lines), or -1 on invalid args.
+ */
+int telemetry_format_fsm_event(char *buf,
+                               size_t buf_size,
+                               const FsmEvent_t *event);
+
+/**
  * Format the periodic UART telemetry line:
  *   TICK=<ms>,STATE=<name>,DIST=<cm>,LUX_ADC=<val>,PWM=<pct>,TMR=<sec>
  * Returns number of characters written (excluding NUL), or -1 on invalid args.

@@ -197,6 +197,48 @@ const char *telemetry_state_name(SystemState_t state) {
     return lookup_state_label(state)->uart_name;
 }
 
+static const char * const CAUSE_NAMES[] = {
+    [FSM_CAUSE_NONE]                  = "NONE",
+    [FSM_CAUSE_SHORT_PRESS_START]     = "SHORT_PRESS_START",
+    [FSM_CAUSE_SHORT_PRESS_PAUSE]     = "SHORT_PRESS_PAUSE",
+    [FSM_CAUSE_LONG_HOLD_RESET]       = "LONG_HOLD_RESET",
+    [FSM_CAUSE_POSTURE_GRACE_EXPIRED] = "POSTURE_GRACE_EXPIRED",
+    [FSM_CAUSE_POSTURE_RECOVERED]     = "POSTURE_RECOVERED",
+    [FSM_CAUSE_WORK_COMPLETED]        = "WORK_COMPLETED",
+    [FSM_CAUSE_BREAK_COMPLETED]       = "BREAK_COMPLETED",
+    [FSM_CAUSE_AWAY_TIMEOUT]          = "AWAY_TIMEOUT",
+    [FSM_CAUSE_PROXIMITY_WAKE]        = "PROXIMITY_WAKE",
+    [FSM_CAUSE_BUTTON_WAKE]           = "BUTTON_WAKE"
+};
+
+static const char *telemetry_cause_name(FsmCause_t cause) {
+    size_t idx = (size_t)cause;
+    if (idx >= (sizeof(CAUSE_NAMES) / sizeof(CAUSE_NAMES[0]))) {
+        return "UNKNOWN";
+    }
+    return CAUSE_NAMES[idx];
+}
+
+int telemetry_format_fsm_event(char *buf,
+                               size_t buf_size,
+                               const FsmEvent_t *event) {
+    if (buf == NULL || buf_size == 0U || event == NULL) {
+        return -1;
+    }
+
+    if (event->cause == FSM_CAUSE_NONE || event->from_state == event->to_state) {
+        buf[0] = '\0';
+        return 0;
+    }
+
+    return snprintf(buf,
+                    buf_size,
+                    "[EVT] FSM: %s -> %s (%s)",
+                    telemetry_state_name(event->from_state),
+                    telemetry_state_name(event->to_state),
+                    telemetry_cause_name(event->cause));
+}
+
 int telemetry_format_uart_status(char *buf,
                                  size_t buf_size,
                                  uint32_t tick_ms,

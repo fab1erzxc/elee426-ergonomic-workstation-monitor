@@ -428,6 +428,52 @@ static int test_telemetry_formats_posture_warning_lcd_and_uart(void) {
     return 0;
 }
 
+static int test_fsm_step_reports_posture_transition_events(void) {
+    SystemContext_t ctx;
+    SensorData_t s;
+    FsmEvent_t evt;
+
+    /* IDLE -> POSTURE_WARNING (POSTURE_GRACE_EXPIRED) -> IDLE (POSTURE_RECOVERED) */
+    fsm_init(&ctx, true);
+    s = make_sensor_sample(30U, true, 0U);
+    evt = fsm_step(&ctx, &s, 0U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    s = make_sensor_sample(30U, true, 3000U);
+    evt = fsm_step(&ctx, &s, 3000U);
+    ASSERT_EQ_INT(STATE_IDLE, evt.from_state);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_POSTURE_GRACE_EXPIRED, evt.cause);
+
+    s = make_sensor_sample(115U, true, 3200U);
+    evt = fsm_step(&ctx, &s, 3200U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.from_state);
+    ASSERT_EQ_INT(STATE_IDLE, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_POSTURE_RECOVERED, evt.cause);
+
+    /* WORK_FOCUS -> POSTURE_WARNING -> WORK_FOCUS */
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 4000U);
+    s = make_sensor_sample(30U, true, 4000U);
+    evt = fsm_step(&ctx, &s, 4000U);
+    ASSERT_EQ_INT(FSM_CAUSE_NONE, evt.cause);
+
+    s = make_sensor_sample(30U, true, 7000U);
+    evt = fsm_step(&ctx, &s, 7000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.from_state);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_POSTURE_GRACE_EXPIRED, evt.cause);
+
+    s = make_sensor_sample(70U, true, 7200U);
+    evt = fsm_step(&ctx, &s, 7200U);
+    ASSERT_EQ_INT(STATE_POSTURE_WARNING, evt.from_state);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, evt.to_state);
+    ASSERT_EQ_INT(FSM_CAUSE_POSTURE_RECOVERED, evt.cause);
+
+    return 0;
+}
+
 int main(void) {
     printf("Running posture monitoring host tests:\n");
     RUN_TEST(test_sensors_pulse_us_to_cm_converts_valid_and_rejects_timeouts);
@@ -442,5 +488,6 @@ int main(void) {
     RUN_TEST(test_fsm_restores_prev_state_when_returning_to_45_to_120cm);
     RUN_TEST(test_fsm_ignores_too_close_during_break_and_sleep);
     RUN_TEST(test_telemetry_formats_posture_warning_lcd_and_uart);
+    RUN_TEST(test_fsm_step_reports_posture_transition_events);
     TEST_SUMMARY();
 }

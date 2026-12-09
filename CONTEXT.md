@@ -29,18 +29,19 @@ Single-context glossary for the ELEE426 mini-project. Specs, docs, reviews and m
 - **scheduler** — cooperative fixed-period dispatcher in Rate Monotonic order, wraparound-safe.
 - **sensors** — pulse-to-centimetre conversion, median-3 distance filter, 5-point lux moving average.
 - **actuators** — pure lamp math (inverse map, deadband, slew) and the posture beep cadence; no HAL calls.
-- **fsm** — button debounce, zone classification and the five-state machine (delegates Pomodoro phase counters to `pomodoro`).
+- **fsm** — button debounce, zone classification and the five-state machine (delegates Pomodoro phase counters to `pomodoro` and returns `FsmEvent_t` carrying `from_state`, `to_state` and `FsmCause_t` from `fsm_step` and `fsm_handle_button`).
 - **pomodoro** — owns the `WORK` and `BREAK` phase state, independent remaining-second counters, drift-free 1 s tick accumulator, and runtime profile duration reload rule.
-- **telemetry** — LCD/UART formatting, the command parser and the software 9600 RX decoder.
-- **sketch** — HAL glue, ISRs and the three RMS task slots; no domain rules (the intended boundary, not yet fully enforced).
+- **telemetry** — LCD/UART formatting (including `[EVT] FSM: <FROM> -> <TO> (<CAUSE>)` transition formatting), the command parser and the software 9600 RX decoder.
+- **sketch** — HAL glue, ISRs and the three RMS task slots; emits serial `[EVT]` lines and refreshes the LCD directly from `FsmEvent_t` without state diffing or wake-reason inference.
 - **echo capture** — the `EXTI1` + `TIM2->CNT` acquisition state machine (`echo_capture.c/.h`), driven by the sketch ISRs.
 
 ## Control vocabulary
 
 - **Posture grace** — how long `TOO_CLOSE` must persist before `POSTURE_WARNING`.
 - **Away timeout** — how long `AWAY` must persist before `LOW_POWER_SLEEP`.
-- **Proximity wake** — leaving sleep because a valid reading is below `110 cm`.
-- **Button wake** — leaving sleep on a debounced button event; the timer stays paused.
+- **Proximity wake** — leaving sleep because a valid reading is below `110 cm` (`FSM_CAUSE_PROXIMITY_WAKE`).
+- **Button wake** — leaving sleep on a debounced button event (`FSM_CAUSE_BUTTON_WAKE`); the timer stays paused.
+- **Transition event** — `FsmEvent_t` returned by `fsm_step` and `fsm_handle_button` carrying `from_state`, `to_state` and `FsmCause_t` (including same-state button actions such as `LONG_HOLD_RESET` in `IDLE` or `SHORT_PRESS_START`/`SHORT_PRESS_PAUSE` in `POSTURE_WARNING`, which trigger an LCD refresh without logging an `X -> X` line).
 - **Chime** — the 400 ms confirmation tone (break start, break end, long-hold reset).
 - **Double-beep** — two short pulses every 5 s during `POSTURE_WARNING`.
 - **Deadband** — the ±2% target hysteresis that suppresses ADC jitter.
