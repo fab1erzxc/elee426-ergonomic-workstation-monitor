@@ -109,12 +109,15 @@ static void apply_awake_normal_outputs(SystemOutputs_t *out) {
     out->lcd_backlight = true;
 }
 
-static void apply_sleep_outputs(SystemOutputs_t *out) {
+static void clear_indicators(SystemOutputs_t *out, bool lcd_backlight) {
     out->green_led = false;
     out->red_led = false;
     out->buzzer_active = false;
-    out->lcd_backlight = false;
-    out->lamp_pwm_pct = 0U;
+    out->lcd_backlight = lcd_backlight;
+}
+
+static void apply_sleep_outputs(SystemOutputs_t *out) {
+    clear_indicators(out, false);
 }
 
 static bool is_proximity_wakeup(const SensorData_t *sensors) {
@@ -138,8 +141,6 @@ static void enter_low_power_sleep(SystemContext_t *ctx, uint32_t now_ms) {
     ctx->posture_bad_active = false;
     ctx->away_active = false;
     ctx->chime_active = false;
-    ctx->lamp_target_init = false;
-    ctx->lamp_target_pct = 0U;
     apply_sleep_outputs(&ctx->outputs);
 }
 
@@ -161,7 +162,9 @@ static void update_adaptive_lamp(SystemContext_t *ctx, const SensorData_t *senso
     if (ctx->state == STATE_LOW_POWER_SLEEP) {
         ctx->lamp_target_init = false;
         ctx->lamp_target_pct = 0U;
-        ctx->outputs.lamp_pwm_pct = 0U;
+        ctx->outputs.lamp_pwm_pct = actuators_slew_limit_pwm(ctx->outputs.lamp_pwm_pct,
+                                                             0U,
+                                                             LAMP_SLEW_STEP_PCT);
         return;
     }
     if (sensors == NULL) {
@@ -360,6 +363,8 @@ FsmEvent_t fsm_step(SystemContext_t *ctx, const SensorData_t *sensors, uint32_t 
             ctx->state = (ctx->prev_state == STATE_WORK_FOCUS) ? STATE_WORK_FOCUS : STATE_IDLE;
             apply_awake_normal_outputs(&ctx->outputs);
             cause = FSM_CAUSE_POSTURE_RECOVERED;
+        } else if (zone == ZONE_AWAY) {
+            clear_indicators(&ctx->outputs, true);
         } else {
             apply_posture_warning_outputs(&ctx->outputs,
                                           (uint32_t)(now_ms - ctx->posture_alert_start_ms));

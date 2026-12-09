@@ -92,7 +92,7 @@ On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`
 | `USART1` | APB2 | `0x4001_3800` | Hardware `115200 8N1` serial TX on `PA9` (`SR`, `DR`, `BRR`, `CR1`) |
 | `SysTick` / `NVIC` | PPB | `0xE000_E010` / `0xE000_E100` | `1 ms` monotonic `millis()` tick driving the RMS scheduler; `WFI` wake-up source |
 
-**Compiled Footprint (`build/sketch.ino.elf`):** `37,792 B` Flash (`57%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
+**Compiled Footprint (`build/sketch.ino.elf`):** `37,836 B` Flash (`57%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
 
 ---
 
@@ -105,7 +105,7 @@ The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so 
 | `config.h` | Pin map, RMS periods, thresholds, `DEMO_MODE` macro | `TASK_PERIOD_*`, `DIST_*`, `POSTURE_*`, `AWAY_*`, `LUX_*` |
 | `types.h` | Domain enums, transition event & state structures | `SystemState_t`, `DistanceZone_t`, `FsmCause_t`, `FsmEvent_t`, `SensorData_t`, `SystemContext_t` |
 | `scheduler.c/.h` | RMS-sorted cooperative slot dispatcher (`millis()`) | `scheduler_init`, `scheduler_add`, `scheduler_update` |
-| `sensors.c/.h` | Ultrasonic conversion, median-3 filter, 5-pt LDR avg | `sensors_pulse_us_to_cm`, `sensors_update`, `sensors_lux_filter_push` |
+| `sensors.c/.h` | Ultrasonic conversion, median-3 filter, sleep-poll reset, 5-pt LDR avg | `sensors_pulse_us_to_cm`, `sensors_update`, `sensors_update_sleep`, `sensors_lux_filter_push` |
 | `echo_capture.c/.h` | Non-blocking `EXTI1` + `TIM2->CNT` echo capture state machine & 65 ms wrap guard | `echo_capture_init`, `echo_capture_arm`, `echo_capture_edge`, `echo_capture_overflow`, `echo_capture_take` |
 | `actuators.c/.h` | Inverse LDR->PWM map, `±2%` deadband, `±5%` slew, double-beep | `actuators_lux_adc_to_pwm_pct`, `actuators_apply_pwm_deadband`, `actuators_slew_limit_pwm` |
 | `fsm.c/.h` | EXTI debounce, zone classifier, posture/sleep/work-break FSM returning `FsmEvent_t` | `button_isr_edge`, `button_poll`, `fsm_step`, `fsm_handle_button`, `fsm_set_demo_mode` |
@@ -117,7 +117,7 @@ The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so 
 
 1. **Ultrasonic Distance (`echo_capture.c`, `sensors.c`):**
    - `Task_SensorAcquire` consumes the previous non-blocking `EXTI1`+`TIM2->CNT` pulse width via `echo_capture_take()` (`58..25000 µs` valid bounds, $\text{cm} = \lfloor t_{\mu\text{s}} / 58 \rfloor$) before re-arming `echo_capture_arm()` and firing the next `12 µs` `TRIG` pulse on `PA4`. Single counter wraps (`<= 65535 µs`) are measured cleanly; pulses longer than one 16-bit wrap or stuck-high echoes hitting two overflows abort cleanly without spoofing the next cycle.
-   - Timeouts are encoded as `US_TIMEOUT_SENTINEL` (`0xFFFF`) inside a 3-sample median window (`DistanceFilter_t`). Single high/low glitches and isolated timeouts are rejected; `>= 2` timeouts in 3 samples mark `distance_valid = false` (`ZONE_AWAY`).
+   - Timeouts are encoded as `US_TIMEOUT_SENTINEL` (`0xFFFF`) inside a 3-sample median window (`DistanceFilter_t`). Single high/low glitches and isolated timeouts are rejected; `>= 2` timeouts in 3 samples mark `distance_valid = false` (`ZONE_AWAY`). During `STATE_LOW_POWER_SLEEP`, `Task_SensorAcquire` calls `sensors_update_sleep()`, which resets the median-3 window so the first valid return reading wakes on one sleep poll rather than waiting for two samples.
 2. **Distance Zones & Hysteresis (`fsm.c`):**
    - `< 45 cm`: `ZONE_TOO_CLOSE` (starts `T_POSTURE_GRACE`: `3 s` demo / `10 s` normal).
    - `45–110 cm`: `ZONE_NORMAL` (resets posture/away timers, green LED ON).
@@ -219,7 +219,7 @@ Display(P1)  [7-22]                                                             
 ### 7.1 Software Low-Power Sleep Strategy vs STM32 Hardware `PWR`
 
 - **Implemented in `STATE_LOW_POWER_SLEEP`:**
-  1. Lamp PWM forced to `0%`, Green/Red LEDs OFF, Buzzer OFF, LCD backlight OFF (`SLEEP MODE MM:SS`), Pomodoro countdown paused (`TMR` preserved).
+  1. Lamp PWM ramps smoothly to `0%` via the `±5%` per `200 ms` slew limiter (`<= 4 s` from `100%`) and stays `0%`; Green/Red LEDs OFF, Buzzer OFF, LCD backlight OFF (`SLEEP MODE MM:SS`), Pomodoro countdown paused (`TMR` preserved).
   2. `Task_SensorAcquire` throttles ultrasonic/ADC polling from `100 ms` to `1000 ms` (`SENSOR_SLEEP_PERIOD_MS`).
   3. `loop()` executes ARM `__WFI()` (Wait For Interrupt), halting the Cortex-M3 clock until the next `SysTick` (`1 ms`) or `EXTI12` button edge.
 - **Physical Hardware Contrast (real STM32F103 vs Wokwi):** On physical silicon, true deep sleep uses `PWR->CR` (`PDDS`/`LPDS`) + `SCB->SCR |= SLEEPDEEP` to enter **Stop Mode** (gating `SysTick` and HSI/HSE/PLL clocks down to ~`20 µA`, waking strictly on `EXTI` lines or `RTC` Alarm), **DMA1** to stream `ADC1` without CPU wakeups, and **IWDG** (clocked by the independent `40 kHz` LSI RC oscillator) to reset hung tasks. Because Wokwi's `board-stm32-bluepill` does not simulate `PWR` Stop/Standby, `DMA`, `RTC`, or `IWDG` registers, those blocks are covered architecturally, while the software low-power behaviour — output quiescing, `1000 ms` acquisition throttling and `__WFI()` in `loop()` — is exercised in simulation. Because `SysTick` keeps ticking at `1 kHz`, `__WFI()` wakes roughly every millisecond and saves no measurable energy; it is an architectural placeholder for the hardware Stop-mode design, not a power measurement.
@@ -234,6 +234,6 @@ Display(P1)  [7-22]                                                             
 
 ## 8. Verification Summary
 
-- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **49 / 49 passing** across `test_baseline` (5), `test_scheduler` (7), `test_posture` (13), `test_lighting` (7), `test_pomodoro` (11), and `test_sleep` (6).
-- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 project compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`37,792 B` Flash / `57%`, `1,952 B` RAM / `9%`).
-- **Live Wokwi Simulation:** All 5 functional acceptance scenarios verified end-to-end in VS Code Wokwi across tickets `01–05` (see [docs/wokwi_verification.md](wokwi_verification.md)).
+- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **52 / 52 passing** across `test_baseline` (5), `test_scheduler` (7), `test_posture` (13), `test_lighting` (7), `test_pomodoro` (11), and `test_sleep` (9).
+- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 project compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`37,836 B` Flash / `57%`, `1,952 B` RAM / `9%`).
+- **Live Wokwi Simulation:** Baseline acceptance scenarios verified in VS Code Wokwi prior to ship-readiness refactoring; full re-verification across tickets `01–05` is scheduled in ticket `06` (see [docs/wokwi_verification.md](wokwi_verification.md)).

@@ -238,7 +238,11 @@ static void Task_SensorAcquire(uint32_t now_ms) {
 
     uint16_t raw_dist_cm = 0U;
     bool dist_valid = ready && sensors_pulse_us_to_cm(pulse_us, &raw_dist_cm);
-    sensors_update(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, filtered_lux, now_ms);
+    if (g_ctx.state == STATE_LOW_POWER_SLEEP) {
+        sensors_update_sleep(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, filtered_lux, now_ms);
+    } else {
+        sensors_update(&g_sensors, &g_distFilter, raw_dist_cm, dist_valid, filtered_lux, now_ms);
+    }
 
     hal_trigger_ultrasonic();
 }

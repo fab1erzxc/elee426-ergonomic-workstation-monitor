@@ -63,6 +63,17 @@ void sensors_update(SensorData_t *out,
                     uint32_t now_ms);
 
 /**
+ * Sleep-mode distance update: resets the median-3 window so the first valid
+ * return sample wakes on one sleep poll rather than waiting for two samples.
+ */
+void sensors_update_sleep(SensorData_t *out,
+                          DistanceFilter_t *filter,
+                          uint16_t raw_dist_cm,
+                          bool raw_dist_valid,
+                          uint16_t raw_lux_adc,
+                          uint32_t now_ms);
+
+/**
  * Store a baseline sensor reading snapshot, clamping ADC to 12-bit bounds.
  */
 void sensors_update_baseline(SensorData_t *out,

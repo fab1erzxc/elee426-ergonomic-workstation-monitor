@@ -25,7 +25,7 @@ make -C tests test
 ./scripts/build_stm32.sh
 ```
 
-- Runs `49` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
+- Runs `52` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
 - Builds STM32F103C8 firmware via `arduino-cli` using the pinned `bluepill` profile in [sketch.yaml](sketch.yaml) (`build/sketch.ino.bin`, `build/sketch.ino.elf`).
 
 ### Simulate in Wokwi
@@ -46,7 +46,7 @@ make -C tests test
 | [fsm.h](fsm.h) / [fsm.c](fsm.c) | 50 ms button debouncer, distance zone classifier, 5-state FSM |
 | [pomodoro.h](pomodoro.h) / [pomodoro.c](pomodoro.c) | Work/break phase counters, drift-free 1 s tick, runtime profile reload rule |
 | [telemetry.h](telemetry.h) / [telemetry.c](telemetry.c) | LCD/UART formatters, `DEMO`/`NORMAL`/`TOGGLE` parser, `9600`-baud `EXTI10` SW RX (`ADR-0003`) |
-| [tests/](tests/) | Standalone C host test suite (`49/49` passing across 6 test binaries) |
+| [tests/](tests/) | Standalone C host test suite (`52/52` passing across 6 test binaries) |
 | [build.ps1](build.ps1) / [scripts/build_stm32.sh](scripts/build_stm32.sh) | Portable WSL build wrapper and STM32 `arduino-cli` build script (`arduino-cli 1.6.0`) |
 | [sketch.yaml](sketch.yaml) / [libraries.txt](libraries.txt) | Pinned `STMicroelectronics:stm32` (`3.1.0`) core and `LiquidCrystal I2C` (`1.1.2`) versions |
 | [diagram.json](diagram.json) / [wokwi.toml](wokwi.toml) | Wokwi Blue Pill circuit definition and local simulator configuration |

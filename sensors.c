@@ -124,6 +124,16 @@ void sensors_update(SensorData_t *out,
     sensors_update_baseline(out, valid ? filtered : 0U, valid, raw_lux_adc, now_ms);
 }
 
+void sensors_update_sleep(SensorData_t *out,
+                          DistanceFilter_t *filter,
+                          uint16_t raw_dist_cm,
+                          bool raw_dist_valid,
+                          uint16_t raw_lux_adc,
+                          uint32_t now_ms) {
+    sensors_filter_init(filter);
+    sensors_update(out, filter, raw_dist_cm, raw_dist_valid, raw_lux_adc, now_ms);
+}
+
 void sensors_update_baseline(SensorData_t *out,
                              uint16_t raw_dist_cm,
                              bool dist_valid,

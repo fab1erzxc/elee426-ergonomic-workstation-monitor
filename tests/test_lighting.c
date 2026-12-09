@@ -88,12 +88,16 @@ static int test_fsm_ramps_lamp_smoothly_across_all_awake_states_and_zeros_in_sle
     ctx.state = STATE_LOW_POWER_SLEEP;
     s.distance_cm = 150U;
     fsm_step(&ctx, &s, 1200U);
+    ASSERT_EQ_INT(20, ctx.outputs.lamp_pwm_pct);
+    for (uint32_t t = 1400U; t <= 2000U; t += 200U) {
+        fsm_step(&ctx, &s, t);
+    }
     ASSERT_EQ_INT(0, ctx.outputs.lamp_pwm_pct);
 
     /* Waking from sleep re-initializes target so 2% target is not suppressed to 0% */
     ctx.state = STATE_IDLE;
-    s = make_lux_sample(138U, 1400U); /* ~2% target */
-    fsm_step(&ctx, &s, 1400U);
+    s = make_lux_sample(138U, 2200U); /* ~2% target */
+    fsm_step(&ctx, &s, 2200U);
     ASSERT_EQ_INT(2, ctx.outputs.lamp_pwm_pct);
     return 0;
 }

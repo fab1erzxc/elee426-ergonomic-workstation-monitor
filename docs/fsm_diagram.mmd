@@ -13,8 +13,8 @@ stateDiagram-v2
     STATE_WORK_FOCUS : Pomodoro countdown (-1 s/s)
     STATE_WORK_FOCUS : LCD "WORK     MM:SS"
 
-    STATE_POSTURE_WARNING : Green LED OFF, Red LED ON
-    STATE_POSTURE_WARNING : Double-beep (2x180 ms) every 5 s (TIM4_CH3)
+    STATE_POSTURE_WARNING : Green LED OFF, Red LED ON (silenced in ZONE_AWAY while away timer runs)
+    STATE_POSTURE_WARNING : Double-beep (2x180 ms) every 5 s (TIM4_CH3, silenced in ZONE_AWAY)
     STATE_POSTURE_WARNING : Adaptive Lamp PWM (0-100%)
     STATE_POSTURE_WARNING : Timer keeps counting if prev_state == WORK_FOCUS
     STATE_POSTURE_WARNING : Short press toggles prev_state (SHORT_PRESS_START / SHORT_PRESS_PAUSE, no X->X log)
@@ -25,7 +25,7 @@ stateDiagram-v2
     STATE_BREAK_TIME : Break countdown (-1 s/s), posture alerts ignored
     STATE_BREAK_TIME : LCD "BREAK    MM:SS"
 
-    STATE_LOW_POWER_SLEEP : Lamp PWM forced 0%, LEDs & Buzzer OFF
+    STATE_LOW_POWER_SLEEP : Lamp PWM ramps to 0% (±5%/200 ms slew, <= 4 s) and stays 0%; LEDs & Buzzer OFF
     STATE_LOW_POWER_SLEEP : LCD backlight OFF ("SLEEP MODE MM:SS")
     STATE_LOW_POWER_SLEEP : Timer paused (TMR preserved), Sensors 1000 ms
     STATE_LOW_POWER_SLEEP : CPU executes __WFI() in loop()
@@ -53,4 +53,4 @@ stateDiagram-v2
     STATE_POSTURE_WARNING --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout) for T_AWAY_TIMEOUT\n(AWAY_TIMEOUT) [pause TMR, EVT ENTER_LOW_POWER]
     STATE_BREAK_TIME --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout) for T_AWAY_TIMEOUT\n(AWAY_TIMEOUT) [pause TMR, EVT ENTER_LOW_POWER]
 
-    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist < 110 cm (PROXIMITY_WAKE)\nOR EXTI12 button (BUTTON_WAKE)\n(restores paused TMR & adaptive lamp)
+    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist < 110 cm (PROXIMITY_WAKE, 1 sleep poll + 1 tick)\nOR EXTI12 button (BUTTON_WAKE)\n(restores paused TMR & adaptive lamp)

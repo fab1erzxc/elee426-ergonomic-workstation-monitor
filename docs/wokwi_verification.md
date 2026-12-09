@@ -12,7 +12,7 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    ```powershell
    .\build.ps1
    ```
-   Expected result: `49/49` host tests pass (`test_baseline` 5, `test_scheduler` 7, `test_posture` 13, `test_lighting` 7, `test_pomodoro` 11, `test_sleep` 6) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
+   Expected result: `52/52` host tests pass (`test_baseline` 5, `test_scheduler` 7, `test_posture` 13, `test_lighting` 7, `test_pomodoro` 11, `test_sleep` 9) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
 2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
 
 ### Option B — Browser Wokwi (Zero Local Toolchain)
@@ -110,13 +110,13 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 ### 4D. Away Detection (`8 s`), Software Low-Power Sleep & Multi-Source Wakeup
 
 1. Start `WORK_FOCUS` (note remaining `TMR`, e.g., `00:20`).
-2. Drag `us1` `> 120 cm` (e.g., `150 cm`) and wait `8 s` (`T_AWAY_TIMEOUT` in demo mode):
+2. Drag `us1` `> 120 cm` (e.g., `150 cm`) and wait `8 s` (`T_AWAY_TIMEOUT` in demo mode) — or drag `< 45 cm` for `3 s` to enter `POSTURE_WARNING` first and then `> 120 cm` (red LED and buzzer silence on the very next `200 ms` control tick while the `8 s` away timer keeps running):
    - Serial logs `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP (AWAY_TIMEOUT)` and `[EVT] ENTER_LOW_POWER`.
-   - `led_lamp` (`PWM=0%`), `led_green`, `led_red`, and `bz1` all turn **OFF**.
+   - `led_lamp` ramps smoothly down at `5%/200 ms` (`<= 4 s`) to `PWM=0%` and stays `0%`; `led_green`, `led_red`, and `bz1` turn **OFF**.
    - LCD backlight turns **OFF** and Row 1 displays `SLEEP MODE 00:12` (paused `TMR` preserved).
 3. Drag `us1` into the `111–120 cm` hysteresis band (e.g., `115 cm`) for several seconds:
    - System stays in `LOW_POWER_SLEEP`; `TICK=...` continues every `1000 ms`, confirming `__WFI()` wakes cleanly on `SysTick` without stalling.
-4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE (PROXIMITY_WAKE)` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
+4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> wakes within one `1000 ms` sleep sensor poll plus one `200 ms` control tick (even after a timeout streak); Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE (PROXIMITY_WAKE)` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
 5. **Wakeup Path 2 (Button `EXTI12`):** Trigger sleep again (even while `us1` remains `> 120 cm`), then press `btn1` -> Serial logs `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE (BUTTON_WAKE)`, `[EVT] WAKEUP: BUTTON`, restoring paused `IDLE`.
 
 ---
@@ -137,11 +137,14 @@ Every checkable claim in the docs is verified with the command below. Re-run thi
 
 | Claim | Check | Expected | Verified |
 | --- | --- | --- | --- |
-| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 49 tests total (5/7/13/7/11/6) | 2026-12-09 |
-| Firmware footprint | `./scripts/build_stm32.sh` | `37792` B Flash (57%), `1952` B RAM (9%) | 2026-12-09 |
-| Compiler warnings | same build | no compiler warnings; one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target | 2026-12-09 |
+| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 52 tests total (5/7/13/7/11/9) | 2026-12-10 |
+| Firmware footprint | `./scripts/build_stm32.sh` | `37836` B Flash (57%), `1952` B RAM (9%) | 2026-12-10 |
+| Compiler warnings | same build | no compiler warnings; one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target | 2026-12-10 |
 | Reference RTOS commit | `git show 3316dbb:sketch.ino \| grep -c xSemaphoreCreateMutex` | `1` — and `0` for `xSemaphoreGiveFromISR` | 2026-12-09 |
 | Echo capture mechanism | ADR-0002 + the echo-pin comment in `config.h` | `EXTI1` + `TIM2->CNT` at 1 MHz, not Input Capture | 2026-12-09 |
 | Command reception | ADR-0003 | software 9600 RX on `EXTI10`; 115200 TX on `USART1` | 2026-12-09 |
 | Break blink duty | `BREAK_BLINK_*` in `config.h` + the 200 ms control tick | 1 Hz; observed `~600/400 ms`, not 50/50 | 2026-12-09 |
 | `millis()` wraparound | `test_scheduler_handles_uint32_wraparound_without_burst_or_stall` | passes | 2026-12-09 |
+| Posture away silence | `test_fsm_away_during_posture_warning_silences_alert_and_sleeps` | red LED & buzzer off on next tick; away sleep still fires | 2026-12-10 |
+| Single-poll sleep wakeup | `test_sensors_and_fsm_wake_on_first_valid_poll_after_timeout_streak` | wakes on 1st valid poll + 1 control tick after timeouts | 2026-12-10 |
+| Sleep lamp ramp | `test_fsm_sleep_entry_ramps_lamp_to_zero_within_4s_and_stays_zero` | `5%/200 ms` slew to `0%` within `4 s`, then stays `0%` | 2026-12-10 |
