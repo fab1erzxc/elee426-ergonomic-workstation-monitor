@@ -1,6 +1,7 @@
 #include "test_runner.h"
 #include "config.h"
 #include "types.h"
+#include "pomodoro.h"
 #include "fsm.h"
 #include "telemetry.h"
 
@@ -63,33 +64,33 @@ static int test_fsm_short_press_toggles_idle_work_and_long_hold_resets_with_beep
 
     fsm_init(&ctx, true);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Short press starts WORK_FOCUS */
     fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 1000U);
     s = make_good_sample(1000U);
     fsm_step(&ctx, &s, 1000U);
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Counts down 3 seconds in 200 ms steps */
     for (uint32_t t = 1200U; t <= 4000U; t += 200U) {
         s = make_good_sample(t);
         fsm_step(&ctx, &s, t);
     }
-    ASSERT_EQ_INT(22, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(22, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Short press pauses to IDLE while preserving 22 seconds */
     fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 4200U);
     s = make_good_sample(4200U);
     fsm_step(&ctx, &s, 4200U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(22, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(22, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Time passing in IDLE does not decrement timer */
     s = make_good_sample(7200U);
     fsm_step(&ctx, &s, 7200U);
-    ASSERT_EQ_INT(22, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(22, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Short press resumes WORK_FOCUS from 22 seconds */
     fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 7400U);
@@ -98,14 +99,14 @@ static int test_fsm_short_press_toggles_idle_work_and_long_hold_resets_with_beep
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
     s = make_good_sample(8400U);
     fsm_step(&ctx, &s, 8400U);
-    ASSERT_EQ_INT(21, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(21, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Long hold resets immediately to IDLE with full duration and confirmation beep */
     fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 8600U);
     s = make_good_sample(8600U);
     fsm_step(&ctx, &s, 8600U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.buzzer_active);
 
     s = make_good_sample(9000U);
@@ -141,7 +142,7 @@ static int test_fsm_work_countdown_continues_through_posture_warning(void) {
     }
     ASSERT_EQ_INT(STATE_POSTURE_WARNING, ctx.state);
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.prev_state);
-    ASSERT_EQ_INT(22, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(22, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Stay too close for 4 more seconds -> timer continues counting 22 -> 18 */
     for (uint32_t t = 3400U; t <= 7200U; t += 200U) {
@@ -149,17 +150,17 @@ static int test_fsm_work_countdown_continues_through_posture_warning(void) {
         fsm_step(&ctx, &s, t);
     }
     ASSERT_EQ_INT(STATE_POSTURE_WARNING, ctx.state);
-    ASSERT_EQ_INT(18, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(18, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Sit back to 70 cm -> restores WORK_FOCUS seamlessly at 18 s */
     s = make_good_sample(7400U);
     fsm_step(&ctx, &s, 7400U);
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
-    ASSERT_EQ_INT(18, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(18, pomodoro_remaining_sec(&ctx.pomodoro));
 
     s = make_good_sample(8000U);
     fsm_step(&ctx, &s, 8000U);
-    ASSERT_EQ_INT(17, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(17, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Short press during POSTURE_WARNING pauses prev_state, long hold resets to IDLE with beep */
     for (uint32_t t = 8200U; t <= 11200U; t += 200U) {
@@ -171,7 +172,7 @@ static int test_fsm_work_countdown_continues_through_posture_warning(void) {
     ASSERT_EQ_INT(STATE_IDLE, ctx.prev_state);
     fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 11600U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.buzzer_active);
     return 0;
 }
@@ -191,13 +192,13 @@ static int test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle(
         fsm_step(&ctx, &s, t);
         ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
     }
-    ASSERT_EQ_INT(1, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(1, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* At t=25000 work reaches 0 -> audio chime + BREAK_TIME (5 s in demo) */
     s = make_good_sample(25000U);
     fsm_step(&ctx, &s, 25000U);
     ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
-    ASSERT_EQ_INT(5, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(5, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.buzzer_active);
     ASSERT_TRUE(ctx.outputs.green_led);
     ASSERT_FALSE(ctx.outputs.red_led);
@@ -215,7 +216,7 @@ static int test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle(
     s = make_good_sample(26000U);
     fsm_step(&ctx, &s, 26000U);
     ASSERT_TRUE(ctx.outputs.green_led);
-    ASSERT_EQ_INT(4, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(4, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Advance remaining break seconds -> at t=30000 transitions to IDLE with chime & 25 s reload */
     for (uint32_t t = 26200U; t <= 29800U; t += 200U) {
@@ -227,7 +228,7 @@ static int test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle(
     s = make_good_sample(30000U);
     fsm_step(&ctx, &s, 30000U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.buzzer_active);
     ASSERT_TRUE(ctx.outputs.green_led);
 
@@ -248,7 +249,7 @@ static int test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle(
     ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
     fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 56400U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.buzzer_active);
     return 0;
 }
@@ -256,15 +257,20 @@ static int test_fsm_work_completion_cycles_through_1hz_blink_break_back_to_idle(
 static int test_fsm_runtime_demo_mode_switch_updates_timings_and_durations(void) {
     SystemContext_t ctx;
     SensorData_t s;
+    char evt_buf[48];
+    char uart_buf[128];
 
     /* Start in DEMO mode (25 s work, 3 s grace) */
     fsm_init(&ctx, true);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_FALSE(fsm_set_demo_mode(&ctx, true)); /* idempotent when unchanged */
 
-    /* Switch to NORMAL in IDLE -> reloads 25 min (1500 s) and 10 s posture grace */
-    fsm_set_demo_mode(&ctx, false);
-    ASSERT_FALSE(ctx.demo_mode);
-    ASSERT_EQ_INT(1500, ctx.timer_remaining_sec);
+    /* Switch to NORMAL in IDLE -> reloads 25 min (1500 s), updates telemetry & 10 s posture grace */
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, false));
+    ASSERT_FALSE(pomodoro_is_demo_mode(&ctx.pomodoro));
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &ctx.pomodoro) > 0);
+    ASSERT_EQ_STR("[EVT] MODE=NORMAL,TMR=1500", evt_buf);
 
     s = make_too_close_sample(0U);
     fsm_step(&ctx, &s, 0U);
@@ -272,31 +278,67 @@ static int test_fsm_runtime_demo_mode_switch_updates_timings_and_durations(void)
     fsm_step(&ctx, &s, 4000U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state); /* 4 s < 10 s normal grace */
 
-    /* Switch back to DEMO while in IDLE -> reloads 25 s and triggers posture warning at 3 s */
-    fsm_set_demo_mode(&ctx, true);
-    ASSERT_TRUE(ctx.demo_mode);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    /* Switch back to DEMO while in IDLE -> reloads 25 s */
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, true));
+    ASSERT_TRUE(pomodoro_is_demo_mode(&ctx.pomodoro));
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &ctx.pomodoro) > 0);
+    ASSERT_EQ_STR("[EVT] MODE=DEMO,TMR=25", evt_buf);
 
-    /* Switch NORMAL while WORK_FOCUS is active, then back to DEMO clamps >25 s */
-    fsm_set_demo_mode(&ctx, false);
+    /* Profile switch during active WORK_FOCUS: DEMO (20 s left) -> NORMAL reloads 1500 s, then -> DEMO reloads 25 s */
     fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 5000U);
+    s = make_good_sample(10000U);
+    fsm_step(&ctx, &s, 10000U);
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
-    ASSERT_EQ_INT(1500, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(20, pomodoro_remaining_sec(&ctx.pomodoro));
 
-    fsm_set_demo_mode(&ctx, true);
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, false));
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_uart_status(uart_buf, sizeof(uart_buf), 10000U, &ctx, &s) > 0);
+    ASSERT_EQ_STR("TICK=10000,STATE=WORK_FOCUS,DIST=70,LUX_ADC=0,PWM=0,TMR=1500", uart_buf);
 
-    /* Paused remaining seconds in IDLE are preserved when DEMO -> NORMAL, clamped when NORMAL -> DEMO */
-    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 10000U); /* pause at 20 s after 5 s */
-    ctx.timer_remaining_sec = 20U;
-    fsm_set_demo_mode(&ctx, false);
-    ASSERT_EQ_INT(20, ctx.timer_remaining_sec);
+    s = make_good_sample(10200U);
+    fsm_step(&ctx, &s, 10200U);
+    s = make_good_sample(15200U);
+    fsm_step(&ctx, &s, 15200U);
+    ASSERT_EQ_INT(1495, pomodoro_remaining_sec(&ctx.pomodoro));
 
-    ctx.state = STATE_LOW_POWER_SLEEP;
-    ctx.timer_remaining_sec = 600U;
-    fsm_set_demo_mode(&ctx, true);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, true));
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &ctx.pomodoro) > 0);
+    ASSERT_EQ_STR("[EVT] MODE=DEMO,TMR=25", evt_buf);
+
+    /* Profile switch during active BREAK_TIME: DEMO (3 s left) -> NORMAL reloads 300 s, then -> DEMO reloads 5 s */
+    s = make_good_sample(15400U);
+    fsm_step(&ctx, &s, 15400U);
+    s = make_good_sample(40400U);
+    fsm_step(&ctx, &s, 40400U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(5, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    s = make_good_sample(42400U);
+    fsm_step(&ctx, &s, 42400U);
+    ASSERT_EQ_INT(3, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, false));
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(300, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &ctx.pomodoro) > 0);
+    ASSERT_EQ_STR("[EVT] MODE=NORMAL,TMR=300", evt_buf);
+
+    s = make_good_sample(42600U);
+    fsm_step(&ctx, &s, 42600U);
+    s = make_good_sample(45600U);
+    fsm_step(&ctx, &s, 45600U);
+    ASSERT_EQ_INT(297, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    ASSERT_TRUE(fsm_set_demo_mode(&ctx, true));
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(5, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &ctx.pomodoro) > 0);
+    ASSERT_EQ_STR("[EVT] MODE=DEMO,TMR=5", evt_buf);
     return 0;
 }
 
@@ -378,6 +420,60 @@ static int test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit(void) {
     return 0;
 }
 
+static int test_pomodoro_countdown_preserves_remainder_across_long_tick(void) {
+    Pomodoro_t p;
+    pomodoro_init(&p, true);
+    ASSERT_EQ_INT(POMODORO_PHASE_WORK, pomodoro_phase(&p));
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&p));
+    ASSERT_FALSE(pomodoro_is_running(&p));
+
+    pomodoro_start_work(&p, 1000U);
+    ASSERT_TRUE(pomodoro_is_running(&p));
+
+    /* Long 3700 ms tick advances 3 s and preserves the 700 ms remainder */
+    ASSERT_EQ_INT(POMODORO_EVT_NONE, pomodoro_tick(&p, 4700U));
+    ASSERT_EQ_INT(22, pomodoro_remaining_sec(&p));
+
+    /* Next tick 300 ms later completes the 4th second right at t=5000 (no drift) */
+    ASSERT_EQ_INT(POMODORO_EVT_NONE, pomodoro_tick(&p, 5000U));
+    ASSERT_EQ_INT(21, pomodoro_remaining_sec(&p));
+
+    /* uint32_t millis() wraparound keeps accurate 1 s cadence */
+    pomodoro_start_work(&p, 0xFFFFFC18U); /* 1000 ms before wrap */
+    ASSERT_EQ_INT(POMODORO_EVT_NONE, pomodoro_tick(&p, 0x00000100U)); /* +1256 ms */
+    ASSERT_EQ_INT(20, pomodoro_remaining_sec(&p));
+    ASSERT_EQ_INT(POMODORO_EVT_NONE, pomodoro_tick(&p, 0x000003E8U)); /* +744 ms -> total 2000 ms */
+    ASSERT_EQ_INT(19, pomodoro_remaining_sec(&p));
+
+    return 0;
+}
+
+static int test_pomodoro_break_interruption_never_leaks_remainder_to_work(void) {
+    Pomodoro_t p;
+    pomodoro_init(&p, false); /* Normal: 1500 s work, 300 s break */
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&p));
+
+    pomodoro_start_break(&p, 1000U);
+    ASSERT_EQ_INT(POMODORO_PHASE_BREAK, pomodoro_phase(&p));
+    ASSERT_EQ_INT(300, pomodoro_remaining_sec(&p));
+
+    /* 30 s into break -> pause (sleep) -> cancel break -> start work yields full 1500 s */
+    ASSERT_EQ_INT(POMODORO_EVT_NONE, pomodoro_tick(&p, 31000U));
+    ASSERT_EQ_INT(270, pomodoro_remaining_sec(&p));
+    pomodoro_pause(&p, 31000U);
+    ASSERT_FALSE(pomodoro_is_running(&p));
+
+    pomodoro_cancel_break(&p);
+    ASSERT_EQ_INT(POMODORO_PHASE_WORK, pomodoro_phase(&p));
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&p));
+    ASSERT_FALSE(pomodoro_is_running(&p));
+
+    pomodoro_start_work(&p, 40000U);
+    ASSERT_TRUE(pomodoro_is_running(&p));
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&p));
+    return 0;
+}
+
 int main(void) {
     printf("Running pomodoro & EXTI host tests:\n");
     RUN_TEST(test_button_debounces_glitches_and_classifies_short_vs_long_hold);
@@ -387,5 +483,7 @@ int main(void) {
     RUN_TEST(test_fsm_runtime_demo_mode_switch_updates_timings_and_durations);
     RUN_TEST(test_telemetry_uart_parser_handles_demo_normal_toggle_and_noise);
     RUN_TEST(test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit);
+    RUN_TEST(test_pomodoro_countdown_preserves_remainder_across_long_tick);
+    RUN_TEST(test_pomodoro_break_interruption_never_leaks_remainder_to_work);
     TEST_SUMMARY();
 }

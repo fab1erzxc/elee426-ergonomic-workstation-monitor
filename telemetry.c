@@ -206,6 +206,7 @@ int telemetry_format_uart_status(char *buf,
         return -1;
     }
 
+    uint32_t remaining = pomodoro_remaining_sec(&ctx->pomodoro);
     return snprintf(buf,
                     buf_size,
                     "TICK=%lu,STATE=%s,DIST=%u,LUX_ADC=%u,PWM=%u,TMR=%lu",
@@ -214,7 +215,21 @@ int telemetry_format_uart_status(char *buf,
                     (unsigned int)sensors->distance_cm,
                     (unsigned int)sensors->lux_adc,
                     (unsigned int)ctx->outputs.lamp_pwm_pct,
-                    (unsigned long)ctx->timer_remaining_sec);
+                    (unsigned long)remaining);
+}
+
+int telemetry_format_mode_event(char *buf,
+                                size_t buf_size,
+                                const Pomodoro_t *pomodoro) {
+    if (buf == NULL || buf_size == 0U || pomodoro == NULL) {
+        return -1;
+    }
+
+    return snprintf(buf,
+                    buf_size,
+                    "[EVT] MODE=%s,TMR=%lu",
+                    pomodoro_is_demo_mode(pomodoro) ? "DEMO" : "NORMAL",
+                    (unsigned long)pomodoro_remaining_sec(pomodoro));
 }
 
 int telemetry_format_lcd(char *line1,
@@ -227,9 +242,10 @@ int telemetry_format_lcd(char *line1,
         return -1;
     }
 
-    uint32_t mins_raw = ctx->timer_remaining_sec / 60U;
+    uint32_t remaining = pomodoro_remaining_sec(&ctx->pomodoro);
+    uint32_t mins_raw = remaining / 60U;
     unsigned int mins = (mins_raw > 99U) ? 99U : (unsigned int)mins_raw;
-    unsigned int secs = (unsigned int)(ctx->timer_remaining_sec % 60U);
+    unsigned int secs = (unsigned int)(remaining % 60U);
     unsigned int dist = (sensors->distance_cm > 999U) ? 999U : (unsigned int)sensors->distance_cm;
     unsigned int pwm = (ctx->outputs.lamp_pwm_pct > 100U) ? 100U : (unsigned int)ctx->outputs.lamp_pwm_pct;
 

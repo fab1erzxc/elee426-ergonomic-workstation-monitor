@@ -8,6 +8,7 @@
 #include "sensors.h"
 #include "actuators.h"
 #include "fsm.h"
+#include "pomodoro.h"
 #include "telemetry.h"
 #include "scheduler.h"
 
@@ -319,11 +320,14 @@ static void hal_process_uart_byte(char ch) {
     UartCommand_t cmd = telemetry_uart_cmd_feed_char(&g_uartParser, ch);
     if (cmd != UART_CMD_NONE) {
         bool next_demo = (cmd == UART_CMD_DEMO) ? true :
-                         (cmd == UART_CMD_NORMAL) ? false : !g_ctx.demo_mode;
-        fsm_set_demo_mode(&g_ctx, next_demo);
-        Serial.print("[EVT] MODE=");
-        Serial.println(g_ctx.demo_mode ? "DEMO" : "NORMAL");
-        hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+                         (cmd == UART_CMD_NORMAL) ? false : !pomodoro_is_demo_mode(&g_ctx.pomodoro);
+        if (fsm_set_demo_mode(&g_ctx, next_demo)) {
+            char evt_buf[48];
+            if (telemetry_format_mode_event(evt_buf, sizeof(evt_buf), &g_ctx.pomodoro) > 0) {
+                Serial.println(evt_buf);
+            }
+            hal_render_lcd(&g_ctx, &g_sensors, &g_lcdCache);
+        }
     }
 }
 

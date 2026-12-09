@@ -1,6 +1,7 @@
 #ifndef TYPES_H
 #define TYPES_H
 
+#include "pomodoro.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -41,8 +42,7 @@ typedef struct {
 typedef struct {
     SystemState_t state;
     SystemState_t prev_state;
-    uint32_t timer_remaining_sec;
-    bool demo_mode;
+    Pomodoro_t pomodoro;
     bool posture_bad_active;
     uint32_t posture_bad_start_ms;
     uint32_t posture_alert_start_ms;
@@ -50,8 +50,6 @@ typedef struct {
     uint32_t away_start_ms;
     bool lamp_target_init;
     uint8_t lamp_target_pct;
-    bool timer_tick_init;
-    uint32_t timer_last_tick_ms;
     uint32_t break_start_ms;
     bool chime_active;
     uint32_t chime_start_ms;

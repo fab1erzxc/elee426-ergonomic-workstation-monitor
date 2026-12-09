@@ -58,7 +58,7 @@ static int test_fsm_away_timeout_transitions_any_awake_state_to_sleep(void) {
     s = make_sample(0U, false, 2000U, 31000U);
     fsm_step(&ctx, &s, 31000U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
-    ASSERT_EQ_INT(1469, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(1469, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_EQ_INT(0, ctx.outputs.lamp_pwm_pct);
     ASSERT_FALSE(ctx.outputs.green_led);
     ASSERT_FALSE(ctx.outputs.lcd_backlight);
@@ -66,7 +66,7 @@ static int test_fsm_away_timeout_transitions_any_awake_state_to_sleep(void) {
     /* Pausing in sleep does not continue decrementing timer */
     s = make_sample(0U, false, 2000U, 36000U);
     fsm_step(&ctx, &s, 36000U);
-    ASSERT_EQ_INT(1469, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(1469, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* POSTURE_WARNING -> away for 8 s -> LOW_POWER_SLEEP clears red LED and buzzer */
     fsm_init(&ctx, true);
@@ -86,14 +86,18 @@ static int test_fsm_away_timeout_transitions_any_awake_state_to_sleep(void) {
 
     /* BREAK_TIME (normal 300 s) -> away for 30 s -> LOW_POWER_SLEEP clears green LED */
     fsm_init(&ctx, false);
-    ctx.state = STATE_BREAK_TIME;
-    ctx.timer_remaining_sec = 300U;
-    ctx.timer_tick_init = true;
-    ctx.timer_last_tick_ms = 0U;
-    s = make_sample(140U, true, 1000U, 0U);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_sample(70U, true, 1000U, 0U);
     fsm_step(&ctx, &s, 0U);
-    s = make_sample(140U, true, 1000U, 30000U);
-    fsm_step(&ctx, &s, 30000U);
+    s = make_sample(70U, true, 1000U, 1500000U);
+    fsm_step(&ctx, &s, 1500000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(300, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    s = make_sample(140U, true, 1000U, 1500200U);
+    fsm_step(&ctx, &s, 1500200U);
+    s = make_sample(140U, true, 1000U, 1530200U);
+    fsm_step(&ctx, &s, 1530200U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
     ASSERT_FALSE(ctx.outputs.green_led);
     ASSERT_FALSE(ctx.outputs.lcd_backlight);
@@ -148,20 +152,20 @@ static int test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle(void) {
     fsm_step(&ctx, &s, 0U);
     s = make_sample(70U, true, 2005U, 5000U);
     fsm_step(&ctx, &s, 5000U);
-    ASSERT_EQ_INT(20, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(20, pomodoro_remaining_sec(&ctx.pomodoro));
 
     s = make_sample(150U, true, 2005U, 5200U);
     fsm_step(&ctx, &s, 5200U);
     s = make_sample(150U, true, 2005U, 13200U);
     fsm_step(&ctx, &s, 13200U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
-    ASSERT_EQ_INT(12, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(12, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Return at 109 cm (< 110 cm) wakes immediately into paused IDLE with adaptive light & backlight */
     s = make_sample(109U, true, 2005U, 20000U);
     fsm_step(&ctx, &s, 20000U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(12, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(12, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.green_led);
     ASSERT_TRUE(ctx.outputs.lcd_backlight);
     ASSERT_EQ_INT(5, ctx.outputs.lamp_pwm_pct);
@@ -169,7 +173,7 @@ static int test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle(void) {
     /* Timer stays paused in IDLE until user presses button */
     s = make_sample(80U, true, 2005U, 23000U);
     fsm_step(&ctx, &s, 23000U);
-    ASSERT_EQ_INT(12, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(12, pomodoro_remaining_sec(&ctx.pomodoro));
 
     return 0;
 }
@@ -185,19 +189,19 @@ static int test_fsm_button_wakes_sleep_into_paused_idle_and_resumes(void) {
     fsm_step(&ctx, &s, 0U);
     s = make_sample(70U, true, 2005U, 6000U);
     fsm_step(&ctx, &s, 6000U);
-    ASSERT_EQ_INT(19, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(19, pomodoro_remaining_sec(&ctx.pomodoro));
 
     s = make_sample(150U, true, 2005U, 6200U);
     fsm_step(&ctx, &s, 6200U);
     s = make_sample(150U, true, 2005U, 14200U);
     fsm_step(&ctx, &s, 14200U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
-    ASSERT_EQ_INT(11, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(11, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Short button press wakes into paused IDLE preserving 11 s (does NOT auto-start work) */
     fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 20000U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(11, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(11, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.green_led);
     ASSERT_TRUE(ctx.outputs.lcd_backlight);
 
@@ -214,16 +218,58 @@ static int test_fsm_button_wakes_sleep_into_paused_idle_and_resumes(void) {
     ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
     s = make_sample(70U, true, 2005U, 21400U);
     fsm_step(&ctx, &s, 21400U);
-    ASSERT_EQ_INT(10, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(10, pomodoro_remaining_sec(&ctx.pomodoro));
 
     /* Long hold in sleep also wakes into paused IDLE preserving remaining seconds */
     ctx.state = STATE_LOW_POWER_SLEEP;
     ctx.outputs.lcd_backlight = false;
     fsm_handle_button(&ctx, BTN_EVENT_LONG_HOLD, 30000U);
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
-    ASSERT_EQ_INT(10, ctx.timer_remaining_sec);
+    ASSERT_EQ_INT(10, pomodoro_remaining_sec(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.lcd_backlight);
     ASSERT_FALSE(ctx.outputs.buzzer_active);
+
+    return 0;
+}
+
+static int test_fsm_normal_break_sleep_wake_starts_full_work_session(void) {
+    SystemContext_t ctx;
+    SensorData_t s;
+
+    /* Normal profile (1500 s work, 300 s break, 30 s away): finish work -> enter BREAK_TIME */
+    fsm_init(&ctx, false);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_sample(70U, true, 2005U, 0U);
+    fsm_step(&ctx, &s, 0U);
+    s = make_sample(70U, true, 2005U, 1500000U);
+    fsm_step(&ctx, &s, 1500000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(300, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    /* Walk away 60 s into break -> after 30 s away (t=1590200) enters sleep */
+    s = make_sample(70U, true, 2005U, 1560000U);
+    fsm_step(&ctx, &s, 1560000U);
+    ASSERT_EQ_INT(240, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    s = make_sample(150U, true, 2005U, 1560200U);
+    fsm_step(&ctx, &s, 1560200U);
+    s = make_sample(150U, true, 2005U, 1590200U);
+    fsm_step(&ctx, &s, 1590200U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+
+    /* Wake via proximity into IDLE -> short press starts a FULL 1500 s work session (not leftover break) */
+    s = make_sample(70U, true, 2005U, 1600000U);
+    fsm_step(&ctx, &s, 1600000U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 1600200U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
+    ASSERT_EQ_INT(1500, pomodoro_remaining_sec(&ctx.pomodoro));
+
+    s = make_sample(70U, true, 2005U, 1605200U);
+    fsm_step(&ctx, &s, 1605200U);
+    ASSERT_EQ_INT(1495, pomodoro_remaining_sec(&ctx.pomodoro));
 
     return 0;
 }
@@ -260,6 +306,7 @@ int main(void) {
     RUN_TEST(test_fsm_away_timeout_transitions_any_awake_state_to_sleep);
     RUN_TEST(test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle);
     RUN_TEST(test_fsm_button_wakes_sleep_into_paused_idle_and_resumes);
+    RUN_TEST(test_fsm_normal_break_sleep_wake_starts_full_work_session);
     RUN_TEST(test_telemetry_formats_sleep_mode_lcd_and_uart);
     TEST_SUMMARY();
 }

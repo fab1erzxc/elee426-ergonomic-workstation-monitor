@@ -5,7 +5,7 @@ Single-context glossary for the ELEE426 mini-project. Specs, docs, reviews and m
 ## System
 
 - **Workstation monitor** — the firmware plus the Wokwi circuit that tracks desk distance, adapts the lamp, runs a focus timer and telemetry.
-- **Demo profile / Normal profile** — the two timing profiles. `DEMO_MODE` only seeds the initial profile; the profile is switched at runtime by the `DEMO` / `NORMAL` / `TOGGLE` commands.
+- **Demo profile / Normal profile** — the two timing profiles. `DEMO_MODE` only seeds the initial profile; the profile is switched at runtime by the `DEMO` / `NORMAL` / `TOGGLE` commands (which reload the active or paused Pomodoro phase to the selected profile's duration and emit `[EVT] MODE=...,TMR=...`).
 - **Host suite** — the standalone C test harness that links the pure modules and drives them with simulated millisecond timestamps.
 - **HAL glue** — the Arduino/STM32 layer (pin setup, ISRs, task slots, I2C/UART emission) that is not exercised by the host suite.
 
@@ -29,7 +29,8 @@ Single-context glossary for the ELEE426 mini-project. Specs, docs, reviews and m
 - **scheduler** — cooperative fixed-period dispatcher in Rate Monotonic order, wraparound-safe.
 - **sensors** — pulse-to-centimetre conversion, median-3 distance filter, 5-point lux moving average.
 - **actuators** — pure lamp math (inverse map, deadband, slew) and the posture beep cadence; no HAL calls.
-- **fsm** — button debounce, zone classification, the five-state machine and the Pomodoro counters.
+- **fsm** — button debounce, zone classification and the five-state machine (delegates Pomodoro phase counters to `pomodoro`).
+- **pomodoro** — owns the `WORK` and `BREAK` phase state, independent remaining-second counters, drift-free 1 s tick accumulator, and runtime profile duration reload rule.
 - **telemetry** — LCD/UART formatting, the command parser and the software 9600 RX decoder.
 - **sketch** — HAL glue, ISRs and the three RMS task slots; no domain rules (the intended boundary, not yet fully enforced).
 - **echo capture** — the `EXTI1` + `TIM2->CNT` acquisition state machine (currently still inside the sketch).

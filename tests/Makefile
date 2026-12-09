@@ -5,6 +5,7 @@ BUILD_DIR := build
 
 CORE_OBJS := \
 	$(BUILD_DIR)/fsm.o \
+	$(BUILD_DIR)/pomodoro.o \
 	$(BUILD_DIR)/telemetry.o \
 	$(BUILD_DIR)/sensors.o \
 	$(BUILD_DIR)/actuators.o

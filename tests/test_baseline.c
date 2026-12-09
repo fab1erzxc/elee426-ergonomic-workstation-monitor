@@ -15,8 +15,8 @@ static int test_fsm_initializes_to_idle_with_liveness_outputs(void) {
 
     ASSERT_EQ_INT(STATE_IDLE, ctx.state);
     ASSERT_EQ_INT(STATE_IDLE, ctx.prev_state);
-    ASSERT_EQ_INT(25, ctx.timer_remaining_sec);
-    ASSERT_TRUE(ctx.demo_mode);
+    ASSERT_EQ_INT(25, pomodoro_remaining_sec(&ctx.pomodoro));
+    ASSERT_TRUE(pomodoro_is_demo_mode(&ctx.pomodoro));
     ASSERT_TRUE(ctx.outputs.green_led);
     ASSERT_FALSE(ctx.outputs.red_led);
     ASSERT_FALSE(ctx.outputs.buzzer_active);

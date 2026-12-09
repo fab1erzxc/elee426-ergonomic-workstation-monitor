@@ -90,6 +90,15 @@ int telemetry_format_uart_status(char *buf,
                                  const SensorData_t *sensors);
 
 /**
+ * Format a runtime profile switch telemetry event:
+ *   [EVT] MODE=<DEMO|NORMAL>,TMR=<sec>
+ * Returns number of characters written (excluding NUL), or -1 on invalid args.
+ */
+int telemetry_format_mode_event(char *buf,
+                                size_t buf_size,
+                                const Pomodoro_t *pomodoro);
+
+/**
  * Format the two 16-character LCD rows (requires line_size >= 17).
  * Returns 0 on success, -1 on invalid buffers/size.
  */

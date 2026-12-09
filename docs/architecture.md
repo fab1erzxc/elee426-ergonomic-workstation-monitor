@@ -24,10 +24,12 @@ flowchart LR
     subgraph MCU ["STM32F103C8 (ARM Cortex-M3)"]
         SCHED["SysTick / millis() RMS Scheduler<br/>(scheduler.c: 100 / 200 / 500 ms)"]
         SENS["sensors.c<br/>Median-3 Distance & 5-pt LDR Avg"]
-        FSM["fsm.c<br/>5-State FSM, Debounce, Timer, Zones"]
+        FSM["fsm.c<br/>5-State FSM, Debounce, Zones"]
+        POMO["pomodoro.c<br/>Work/Break Phases & Reload"]
         ACT["actuators.c<br/>Inverse Map, ±2% Deadband, ±5% Slew"]
         TEL["telemetry.c<br/>LCD/UART Formatters & CMD Parser"]
         SCHED --> SENS --> FSM --> ACT
+        FSM --> POMO --> TEL
         FSM --> TEL
     end
 
@@ -89,7 +91,7 @@ On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`
 | `USART1` | APB2 | `0x4001_3800` | Hardware `115200 8N1` serial TX on `PA9` (`SR`, `DR`, `BRR`, `CR1`) |
 | `SysTick` / `NVIC` | PPB | `0xE000_E010` / `0xE000_E100` | `1 ms` monotonic `millis()` tick driving the RMS scheduler; `WFI` wake-up source |
 
-**Compiled Footprint (`build/sketch.ino.elf`):** `36,944 B` Flash (`56%` of `65,536 B`) and `1,940 B` static RAM (`9%` of `20,480 B`).
+**Compiled Footprint (`build/sketch.ino.elf`):** `37,308 B` Flash (`56%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
 
 ---
 
@@ -104,8 +106,9 @@ The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so 
 | `scheduler.c/.h` | RMS-sorted cooperative slot dispatcher (`millis()`) | `scheduler_init`, `scheduler_add`, `scheduler_update` |
 | `sensors.c/.h` | Ultrasonic conversion, median-3 filter, 5-pt LDR avg | `sensors_pulse_us_to_cm`, `sensors_update`, `sensors_lux_filter_push` |
 | `actuators.c/.h` | Inverse LDR->PWM map, `±2%` deadband, `±5%` slew, double-beep | `actuators_lux_adc_to_pwm_pct`, `actuators_apply_pwm_deadband`, `actuators_slew_limit_pwm` |
-| `fsm.c/.h` | EXTI debounce, zone classifier, Pomodoro/posture/sleep FSM | `button_isr_edge`, `button_poll`, `fsm_step`, `fsm_handle_button`, `fsm_set_demo_mode` |
-| `telemetry.c/.h` | `16x2` LCD & UART formatters, CLI parser, `9600` SW UART RX | `telemetry_format_lcd`, `telemetry_format_uart_status`, `sw_uart_rx_*`, `telemetry_uart_cmd_*` |
+| `fsm.c/.h` | EXTI debounce, zone classifier, posture/sleep/work-break FSM | `button_isr_edge`, `button_poll`, `fsm_step`, `fsm_handle_button`, `fsm_set_demo_mode` |
+| `pomodoro.c/.h` | Independent work/break phase counters, drift-free 1 s tick, profile reload rule | `pomodoro_init`, `pomodoro_start_work`, `pomodoro_start_break`, `pomodoro_pause`, `pomodoro_cancel_break`, `pomodoro_reset`, `pomodoro_tick`, `pomodoro_set_demo_mode`, `pomodoro_remaining_sec` |
+| `telemetry.c/.h` | `16x2` LCD & UART formatters, CLI parser, `9600` SW UART RX | `telemetry_format_lcd`, `telemetry_format_uart_status`, `telemetry_format_mode_event`, `sw_uart_rx_*`, `telemetry_uart_cmd_*` |
 | `sketch.ino` | Hardware init, ISRs (`EXTI1/10/12`, `TIM2` OVF), RMS task wiring | `setup()`, `loop()`, `Task_SensorAcquire`, `Task_ControlFSM`, `Task_DisplayTelemetry` |
 
 ### 3.1 Sensor Filtering & Control Algorithms
@@ -122,8 +125,9 @@ The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so 
    - `ADC1_IN0` (`0..4095`) is smoothed by an $O(1)$ 5-sample ring-buffer moving average (`LuxFilter_t`).
    - On Wokwi's `wokwi-photoresistor-sensor` divider (LDR to GND, 10 kΩ pull-up to 3.3 V), bright rooms produce low ADC (`<= 60` -> `0%` PWM) and dark rooms produce high ADC (`>= 3950` -> `100%` PWM), delivering inverse brightness relative to ambient lux.
    - A `±2%` hysteresis deadband suppresses ADC jitter (endpoints `0%` and `100%` always pass), and a slew limiter clamps output changes to `±5%` per `200 ms` `Task_ControlFSM` tick (`25%/s` max ramp).
-4. **EXTI Button Debounce & Pomodoro FSM (`fsm.c`, `docs/fsm_diagram.mmd`):**
-   - `isr_button_exti` (`EXTI12` `CHANGE`) records edge timestamps in $< 0.1\text{ ms}$; `button_poll` settles `50 ms` debounce under `noInterrupts()`/`interrupts()`, distinguishes short press (`< 1.5 s`, toggles `IDLE <-> WORK_FOCUS` preserving `timer_remaining_sec`) from immediate long hold (`>= 1.5 s`, `400 ms` chime + reset to `IDLE`).
+4. **EXTI Button Debounce & Pomodoro FSM (`fsm.c`, `pomodoro.c`, `docs/fsm_diagram.mmd`):**
+   - `isr_button_exti` (`EXTI12` `CHANGE`) records edge timestamps in $< 0.1\text{ ms}$; `button_poll` settles `50 ms` debounce under `noInterrupts()`/`interrupts()`, distinguishes short press (`< 1.5 s`, toggles `IDLE <-> WORK_FOCUS` preserving `pomodoro_remaining_sec`) from immediate long hold (`>= 1.5 s`, `400 ms` chime + reset to `IDLE`).
+   - `pomodoro.c` owns separate `work_remaining_sec` and `break_remaining_sec` counters plus a drift-free sub-second tick accumulator (`last_tick_ms += elapsed_sec * 1000U`): sleeping during `BREAK_TIME` and waking into `IDLE` cancels the interrupted break (`pomodoro_cancel_break`) so the next `WORK_FOCUS` always starts with a full work session. Switching `DEMO`/`NORMAL` at runtime (`pomodoro_set_demo_mode`) applies an explicit **reload** rule (reloading active/paused counters to the selected profile's full duration) and logs `[EVT] MODE=<DEMO|NORMAL>,TMR=<sec>` via `telemetry_format_mode_event`.
    - `WORK_FOCUS` continues counting down during `POSTURE_WARNING` (`prev_state == WORK_FOCUS`) and transitions to `BREAK_TIME` (`5 s` demo / `5 min` normal, `1 Hz` green LED blink) on zero, then back to `IDLE`.
 
 ---
@@ -228,6 +232,6 @@ Display(P1)  [7-22]                                                             
 
 ## 8. Verification Summary
 
-- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **39 / 39 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (10), `test_lighting` (7), `test_pomodoro` (7), and `test_sleep` (4).
-- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`36,944 B` Flash / `56%`, `1,940 B` RAM / `9%`).
+- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **42 / 42 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (10), `test_lighting` (7), `test_pomodoro` (9), and `test_sleep` (5).
+- **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 compiler errors / 0 project compiler warnings**; the build prints one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target (`37,308 B` Flash / `56%`, `1,952 B` RAM / `9%`).
 - **Live Wokwi Simulation:** All 5 functional acceptance scenarios verified end-to-end in VS Code Wokwi across tickets `01–05` (see [docs/wokwi_verification.md](wokwi_verification.md)).

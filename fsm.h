@@ -61,8 +61,9 @@ void fsm_handle_button(SystemContext_t *ctx, ButtonEvent_t event, uint32_t now_m
 
 /**
  * Switch between DEMO (true) and NORMAL (false) timing profiles at runtime.
+ * Returns true if the active profile changed, false otherwise.
  */
-void fsm_set_demo_mode(SystemContext_t *ctx, bool demo_mode);
+bool fsm_set_demo_mode(SystemContext_t *ctx, bool demo_mode);
 
 #ifdef __cplusplus
 }

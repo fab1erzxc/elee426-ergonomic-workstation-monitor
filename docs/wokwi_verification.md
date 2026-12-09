@@ -12,13 +12,13 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    ```powershell
    .\build.ps1
    ```
-   Expected result: `39/39` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 7, `test_sleep` 4) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
+   Expected result: `42/42` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 9, `test_sleep` 5) and the gitignored build artifacts `build/sketch.ino.bin` and `build/sketch.ino.elf` compile cleanly.
 2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
 
 ### Option B — Browser Wokwi (Zero Local Toolchain)
 
 1. Open a new **STM32 Blue Pill** project in browser Wokwi.
-2. Copy `diagram.json`, `libraries.txt`, `sketch.ino`, and all `.h` / `.c` modules (`config.h`, `types.h`, `scheduler.h/.c`, `sensors.h/.c`, `actuators.h/.c`, `fsm.h/.c`, `telemetry.h/.c`) into project tabs.
+2. Copy `diagram.json`, `libraries.txt`, `sketch.ino`, and all `.h` / `.c` modules (`config.h`, `types.h`, `scheduler.h/.c`, `sensors.h/.c`, `actuators.h/.c`, `pomodoro.h/.c`, `fsm.h/.c`, `telemetry.h/.c`) into project tabs.
 3. Click **Start the Simulation**.
 
 ---
@@ -103,9 +103,9 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 ### 4C. Runtime UART Mode Toggle (`9600`-baud `EXTI10` RX)
 
 1. In the Serial Monitor input box, type `NORMAL` and press **Enter**:
-   - Serial logs `[EVT] MODE=NORMAL`; `TMR` updates to `1500` (`25:00` on LCD).
+   - Serial logs `[EVT] MODE=NORMAL,TMR=1500`; `TMR` updates to `1500` (`25:00` on LCD).
 2. Type `DEMO` and press **Enter**:
-   - Serial logs `[EVT] MODE=DEMO`; `TMR` returns to `25` (`00:25` on LCD).
+   - Serial logs `[EVT] MODE=DEMO,TMR=25`; `TMR` returns to `25` (`00:25` on LCD).
 
 ### 4D. Away Detection (`8 s`), Software Low-Power Sleep & Multi-Source Wakeup
 
@@ -137,8 +137,8 @@ Every checkable claim in the docs is verified with the command below. Re-run thi
 
 | Claim | Check | Expected | Verified |
 | --- | --- | --- | --- |
-| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 39 tests total (4/7/10/7/7/4) | 2026-12-09 |
-| Firmware footprint | `./scripts/build_stm32.sh` | `36944` B Flash (56%), `1940` B RAM (9%) | 2026-12-09 |
+| Host suite passes | `make -C tests test` | `Failed: 0` in all six binaries; 42 tests total (4/7/10/7/9/5) | 2026-12-09 |
+| Firmware footprint | `./scripts/build_stm32.sh` | `37308` B Flash (56%), `1952` B RAM (9%) | 2026-12-09 |
 | Compiler warnings | same build | no compiler warnings; one expected `LiquidCrystal I2C` library-architecture warning on the STM32 target | 2026-12-09 |
 | Reference RTOS commit | `git show 3316dbb:sketch.ino \| grep -c xSemaphoreCreateMutex` | `1` — and `0` for `xSemaphoreGiveFromISR` | 2026-12-09 |
 | Echo capture mechanism | ADR-0002 + the echo-pin comment in `config.h` | `EXTI1` + `TIM2->CNT` at 1 MHz, not Input Capture | 2026-12-09 |
