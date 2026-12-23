@@ -95,8 +95,72 @@ static int test_fsm_away_timeout_transitions_any_awake_state_to_sleep(void) {
     s = make_sample(140U, true, 1000U, 30000U);
     fsm_step(&ctx, &s, 30000U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_NORMAL_SEC, ctx.timer_remaining_sec);
     ASSERT_FALSE(ctx.outputs.green_led);
     ASSERT_FALSE(ctx.outputs.lcd_backlight);
+
+    return 0;
+}
+
+static int test_fsm_break_to_sleep_resets_timer_to_work_duration(void) {
+    SystemContext_t ctx;
+    SensorData_t s;
+
+    /* Normal mode: WORK_FOCUS -> BREAK_TIME -> away 30 s -> LOW_POWER_SLEEP reloads 1500 s */
+    fsm_init(&ctx, false);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_sample(70U, true, 1000U, 0U);
+    fsm_step(&ctx, &s, 0U);
+    s = make_sample(70U, true, 1000U, 1500000U);
+    fsm_step(&ctx, &s, 1500000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(BREAK_DURATION_NORMAL_SEC, ctx.timer_remaining_sec);
+
+    s = make_sample(140U, true, 1000U, 1501000U);
+    fsm_step(&ctx, &s, 1501000U);
+    s = make_sample(140U, true, 1000U, 1531000U);
+    fsm_step(&ctx, &s, 1531000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_NORMAL_SEC, ctx.timer_remaining_sec);
+
+    /* Wake into paused IDLE: timer stays at 1500 s without decrementing */
+    s = make_sample(110U, true, 1000U, 1540000U);
+    fsm_step(&ctx, &s, 1540000U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_NORMAL_SEC, ctx.timer_remaining_sec);
+    s = make_sample(70U, true, 1000U, 1545000U);
+    fsm_step(&ctx, &s, 1545000U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_NORMAL_SEC, ctx.timer_remaining_sec);
+
+    /* Demo mode: away starts near end of WORK_FOCUS, expires during BREAK_TIME -> reloads 25 s */
+    fsm_init(&ctx, true);
+    fsm_handle_button(&ctx, BTN_EVENT_SHORT_PRESS, 0U);
+    s = make_sample(70U, true, 1000U, 0U);
+    fsm_step(&ctx, &s, 0U);
+    s = make_sample(150U, true, 1000U, 21000U);
+    fsm_step(&ctx, &s, 21000U);
+    ASSERT_EQ_INT(STATE_WORK_FOCUS, ctx.state);
+
+    s = make_sample(150U, true, 1000U, 25000U);
+    fsm_step(&ctx, &s, 25000U);
+    ASSERT_EQ_INT(STATE_BREAK_TIME, ctx.state);
+    ASSERT_EQ_INT(BREAK_DURATION_DEMO_SEC, ctx.timer_remaining_sec);
+
+    s = make_sample(150U, true, 1000U, 29000U);
+    fsm_step(&ctx, &s, 29000U);
+    ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_DEMO_SEC, ctx.timer_remaining_sec);
+
+    /* Wake into paused IDLE: timer stays at 25 s without decrementing */
+    s = make_sample(70U, true, 1000U, 31000U);
+    fsm_step(&ctx, &s, 31000U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_DEMO_SEC, ctx.timer_remaining_sec);
+    s = make_sample(70U, true, 1000U, 34000U);
+    fsm_step(&ctx, &s, 34000U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_EQ_INT(WORK_DURATION_DEMO_SEC, ctx.timer_remaining_sec);
 
     return 0;
 }
@@ -127,19 +191,26 @@ static int test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle(void) {
     fsm_step(&ctx, &s, 15400U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
 
-    /* Staying at 110 cm or 115 cm (not < 110 cm) or invalid timeout must NOT wake */
+    /* Staying at 115 cm, 111 cm (> 110 cm), or invalid timeout must NOT wake */
     s = make_sample(115U, true, 3950U, 16000U);
     fsm_step(&ctx, &s, 16000U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
     ASSERT_EQ_INT(0, ctx.outputs.lamp_pwm_pct);
 
-    s = make_sample(110U, true, 3950U, 16200U);
+    s = make_sample(111U, true, 3950U, 16200U);
     fsm_step(&ctx, &s, 16200U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
 
     s = make_sample(50U, false, 3950U, 16400U);
     fsm_step(&ctx, &s, 16400U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+
+    /* Exact outer normal boundary (110 cm) wakes into paused IDLE */
+    s = make_sample(110U, true, 3950U, 16600U);
+    fsm_step(&ctx, &s, 16600U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_TRUE(ctx.outputs.green_led);
+    ASSERT_TRUE(ctx.outputs.lcd_backlight);
 
     /* Work focus timer pauses in sleep, then wakes into IDLE (< 110 cm) preserving remaining seconds */
     fsm_init(&ctx, true);
@@ -258,6 +329,7 @@ static int test_telemetry_formats_sleep_mode_lcd_and_uart(void) {
 int main(void) {
     printf("Running low-power sleep & wakeup host tests:\n");
     RUN_TEST(test_fsm_away_timeout_transitions_any_awake_state_to_sleep);
+    RUN_TEST(test_fsm_break_to_sleep_resets_timer_to_work_duration);
     RUN_TEST(test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle);
     RUN_TEST(test_fsm_button_wakes_sleep_into_paused_idle_and_resumes);
     RUN_TEST(test_telemetry_formats_sleep_mode_lcd_and_uart);

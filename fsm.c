@@ -127,7 +127,7 @@ static void apply_sleep_outputs(SystemOutputs_t *out) {
 
 static bool is_proximity_wakeup(const SensorData_t *sensors) {
     return (sensors != NULL && sensors->distance_valid &&
-            sensors->distance_cm < DIST_NORMAL_MAX_CM);
+            sensors->distance_cm <= DIST_NORMAL_MAX_CM);
 }
 
 static void wake_to_idle(SystemContext_t *ctx) {
@@ -140,6 +140,9 @@ static void wake_to_idle(SystemContext_t *ctx) {
 }
 
 static void enter_low_power_sleep(SystemContext_t *ctx) {
+    if (ctx->state == STATE_BREAK_TIME) {
+        ctx->timer_remaining_sec = default_work_duration(ctx->demo_mode);
+    }
     ctx->state = STATE_LOW_POWER_SLEEP;
     ctx->prev_state = STATE_IDLE;
     ctx->posture_bad_active = false;
