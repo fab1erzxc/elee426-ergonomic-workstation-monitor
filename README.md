@@ -10,7 +10,7 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 .\build.ps1
 ```
 
-- Runs `39` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
+- Runs `42` host C tests under `gcc -std=c11 -Wall -Wextra -Werror -pedantic` (`tests/`).
 - Builds STM32F103C8 firmware via `arduino-cli` (`build/sketch.ino.bin`, `build/sketch.ino.elf`).
 
 ### Simulate in Wokwi
@@ -29,7 +29,7 @@ Simulation-based Embedded C system on **STM32F103C8** (Blue Pill, ARM Cortex-M3)
 | [actuators.h](actuators.h) / [actuators.c](actuators.c) | Inverse LDR->PWM map, `±2%` deadband, `±5%` slew limiter, posture double-beep |
 | [fsm.h](fsm.h) / [fsm.c](fsm.c) | 50 ms button debouncer, distance zone classifier, 5-state FSM & Pomodoro timer |
 | [telemetry.h](telemetry.h) / [telemetry.c](telemetry.c) | LCD/UART formatters, `DEMO`/`NORMAL`/`TOGGLE` parser, `9600`-baud `EXTI10` SW RX (`ADR-0003`) |
-| [tests/](tests/) | Standalone C host test suite (`39/39` passing across 6 test binaries) |
+| [tests/](tests/) | Standalone C host test suite (`42/42` passing across 6 test binaries) |
 | [diagram.json](diagram.json) / [wokwi.toml](wokwi.toml) | Wokwi Blue Pill circuit definition and local simulator configuration |
 
 ## Documentation & ADRs
