@@ -1,5 +1,5 @@
 CC := gcc
-CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -I..
+CFLAGS := -std=c11 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -pedantic -I..
 BUILD_DIR := build
 CORE_SRCS := ../fsm.c ../telemetry.c ../sensors.c ../actuators.c
 
