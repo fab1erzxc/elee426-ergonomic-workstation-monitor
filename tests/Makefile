@@ -1,5 +1,5 @@
 CC := gcc
-CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -I..
+CFLAGS := -std=c11 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -pedantic -I..
 DEPFLAGS := -MMD -MP
 BUILD_DIR := build
 

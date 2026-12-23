@@ -122,7 +122,7 @@ static void apply_sleep_outputs(SystemOutputs_t *out) {
 
 static bool is_proximity_wakeup(const SensorData_t *sensors) {
     return (sensors != NULL && sensors->distance_valid &&
-            sensors->distance_cm < DIST_NORMAL_MAX_CM);
+            sensors->distance_cm <= DIST_NORMAL_MAX_CM);
 }
 
 static void wake_to_idle(SystemContext_t *ctx) {

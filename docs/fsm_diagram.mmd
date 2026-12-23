@@ -53,4 +53,4 @@ stateDiagram-v2
     STATE_POSTURE_WARNING --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout) for T_AWAY_TIMEOUT\n(AWAY_TIMEOUT) [pause TMR, EVT ENTER_LOW_POWER]
     STATE_BREAK_TIME --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout) for T_AWAY_TIMEOUT\n(AWAY_TIMEOUT) [pause TMR, EVT ENTER_LOW_POWER]
 
-    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist < 110 cm (PROXIMITY_WAKE, 1 sleep poll + 1 tick)\nOR EXTI12 button (BUTTON_WAKE)\n(restores paused TMR & adaptive lamp)
+    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist <= 110 cm (PROXIMITY_WAKE, 1 sleep poll + 1 tick)\nOR EXTI12 button (BUTTON_WAKE)\n(restores paused TMR & adaptive lamp)

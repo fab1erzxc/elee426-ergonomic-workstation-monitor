@@ -16,8 +16,8 @@
 #define CFG_PIN_US_ECHO       PA1   /* EXTI1 + TIM2->CNT (1 MHz) echo capture, ADR-0002 */
 #define CFG_PIN_US_TRIG       PA4   /* GPIO Out: HC-SR04 Trigger */
 #define CFG_PIN_LAMP_PWM      PA6   /* TIM3_CH1: White Desk Lamp PWM */
-#define CFG_PIN_UART_TX       PA9   /* USART1_TX: Serial Monitor RX */
-#define CFG_PIN_UART_RX       PA10  /* USART1_RX: Serial Monitor TX */
+#define CFG_PIN_UART_TX       PA9   /* USART1_TX: Serial Monitor RX (115200 8N1) */
+#define CFG_PIN_UART_RX       PA10  /* USART1_RX / EXTI10 9600-baud SW RX fallback (ADR-0003) */
 #define CFG_PIN_LED_GREEN     PB0   /* GPIO Out: Green Status LED */
 #define CFG_PIN_LED_RED       PB1   /* GPIO Out: Red Status LED */
 #define CFG_PIN_I2C_SCL       PB6   /* I2C1_SCL: 16x2 LCD */

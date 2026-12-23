@@ -76,6 +76,8 @@ The draft PRD listed `PA8`/`PA9` for HC-SR04 and `PB10` for the buzzer, which co
 | `bz1` | `wokwi-buzzer` | Alert / Chime | `PB8` | `TIM4_CH3` Hardware PWM (`2 kHz`, `0%`/`50%`) |
 | `btn1` | `wokwi-pushbutton` | Pomodoro Control | `PB12` | `GPIOB` `INPUT_PULLUP` + `EXTI12` (`CHANGE`) |
 
+> **Real-Silicon Hardware Note:** On a physical STM32F103C8 Blue Pill, `PA1` is not 5V-tolerant; interfacing a 5V HC-SR04 `ECHO` pin requires a `1 kΩ / 2 kΩ` resistive voltage divider (clamping `5 V` to `~3.33 V`) before `PA1`. Wokwi's digital model does not enforce 5V-tolerance limits.
+
 ### 2.2 Cortex-M3 Memory Map & Register-Level Access
 
 On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`, SRAM occupies `0x2000_0000–0x2000_4FFF`, peripherals are memory-mapped from `0x4000_0000` (APB1/APB2), and core system peripherals (`SysTick`, `NVIC`, `SCB`) reside on the Private Peripheral Bus (`0xE000_0000`):
@@ -92,13 +94,13 @@ On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`
 | `USART1` | APB2 | `0x4001_3800` | Hardware `115200 8N1` serial TX on `PA9` (`SR`, `DR`, `BRR`, `CR1`) |
 | `SysTick` / `NVIC` | PPB | `0xE000_E010` / `0xE000_E100` | `1 ms` monotonic `millis()` tick driving the RMS scheduler; `WFI` wake-up source |
 
-**Compiled Footprint (`build/sketch.ino.elf`):** `37,836 B` Flash (`57%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
+**Compiled Footprint (`build/sketch.ino.elf`):** `38,008 B` Flash (`57%` of `65,536 B`) and `1,952 B` static RAM (`9%` of `20,480 B`).
 
 ---
 
 ## 3. Firmware Architecture & Signal Conditioning
 
-The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so the modules below are exercised on the host under `gcc -std=c11 -Wall -Wextra -Werror -pedantic`. The remaining application rules that live in the HAL glue (`sketch.ino`: sleep polling throttle, heartbeat gating, LCD diff cache) are covered by the Wokwi end-to-end runbook instead:
+The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so the modules below are exercised on the host under `gcc -std=c11 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -pedantic`. The remaining application rules that live in the HAL glue (`sketch.ino`: sleep polling throttle, heartbeat gating, LCD diff cache) are covered by the Wokwi end-to-end runbook instead:
 
 | File | Responsibility | Key Interfaces |
 | --- | --- | --- |
@@ -120,8 +122,8 @@ The codebase isolates the pure-C control logic from Arduino/STM32 HAL calls, so 
    - Timeouts are encoded as `US_TIMEOUT_SENTINEL` (`0xFFFF`) inside a 3-sample median window (`DistanceFilter_t`). Single high/low glitches and isolated timeouts are rejected; `>= 2` timeouts in 3 samples mark `distance_valid = false` (`ZONE_AWAY`). During `STATE_LOW_POWER_SLEEP`, `Task_SensorAcquire` calls `sensors_update_sleep()`, which resets the median-3 window so the first valid return reading wakes on one sleep poll rather than waiting for two samples.
 2. **Distance Zones & Hysteresis (`fsm.c`):**
    - `< 45 cm`: `ZONE_TOO_CLOSE` (starts `T_POSTURE_GRACE`: `3 s` demo / `10 s` normal).
-   - `45–110 cm`: `ZONE_NORMAL` (resets posture/away timers, green LED ON).
-   - `111–120 cm`: `ZONE_HYSTERESIS` (neutral band — resets posture/away counters while awake, restores `prev_state` from `POSTURE_WARNING`, but does **not** wake `LOW_POWER_SLEEP`).
+   - `45–110 cm`: `ZONE_NORMAL` (resets posture/away timers, green LED ON; any valid distance `<= 110 cm` wakes `LOW_POWER_SLEEP`).
+   - `111–120 cm`: `ZONE_HYSTERESIS` (neutral band — resets posture/away counters while awake, restores `prev_state` from `POSTURE_WARNING`, but stays asleep in `LOW_POWER_SLEEP`).
    - `> 120 cm` or `distance_valid == false`: `ZONE_AWAY` (starts `T_AWAY_TIMEOUT`: `8 s` demo / `30 s` normal).
 3. **Adaptive Ambient Lighting (`sensors.c`, `actuators.c`):**
    - `ADC1_IN0` (`0..4095`) is smoothed by an $O(1)$ 5-sample ring-buffer moving average (`LuxFilter_t`).
@@ -196,7 +198,7 @@ Display(P1)  [7-22]                                                             
 
 - **Syllabus RTOS Architecture (preserved at git commit `3316dbb`):** Preemptive `STM32FreeRTOS` tasks scheduled via `vTaskDelayUntil`, using a FreeRTOS **mutex** (`xSemaphoreCreateMutex`) guarding shared `SensorData_t`, and an **event queue** (`xQueueSend` of `FsmEvent_t`) decoupling `Task_ControlFSM` from `Task_DisplayTelemetry`. That commit is historical evidence of the RTOS design rather than a current code path: it contains no `EXTI12` handler and no `xSemaphoreGiveFromISR`.
 - **Verified Wokwi Emulator Deviation (`docs/adr/0001-systick-scheduler-fallback.md`):** An instrumented run on Wokwi `board-stm32-bluepill` proved `STM32FreeRTOS` (`ARM_CM3`) fails the NVIC priority-bit probe inside `xPortStartScheduler()` (`port.c:302/311`) and never dispatches `SVC 0` in `vPortStartFirstTask()` (falling into `prvTaskExitError`, `port.c:202`), while Wokwi omits `BASEPRI` (`BCA182-RoomMonitor` L-07/L-08).
-- **Applied PRD Fallback (`scheduler.c`):** `scheduler_add()` sorts tasks ascending by `period_ms` (RMS order) and `scheduler_update()` dispatches due slots on the `1 ms` `SysTick` (`millis()`) timebase with wraparound-safe `(int32_t)(now_ms - next_run_ms) >= 0` arithmetic and stall resync. Because all three tasks execute sequentially in one context, mutex/queue overhead is eliminated while preserving RMS ordering and `noInterrupts()`/`interrupts()` critical sections for ISR-shared buffers (`g_echoPulseUs`, `g_btnDebouncer`, `g_swUartRx`).
+- **Applied PRD Fallback (`scheduler.c`):** `scheduler_add()` sorts tasks ascending by `period_ms` (RMS order) and `scheduler_update()` dispatches due slots on the `1 ms` `SysTick` (`millis()`) timebase with wraparound-safe `(int32_t)(now_ms - next_run_ms) >= 0` arithmetic and stall resync. Because all three tasks execute sequentially in one context, mutex/queue overhead is eliminated while preserving RMS ordering and `noInterrupts()`/`interrupts()` critical sections for ISR-shared buffers (`g_echoCapture`, `g_btnDebouncer`, `g_swUartRx`).
 
 ---
 

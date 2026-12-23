@@ -44,9 +44,11 @@ static bool g_usArmed = false;
 static SensorData_t g_sensors;
 static DistanceFilter_t g_distFilter;
 static LuxFilter_t g_luxFilter;
+/* Mutated inside EXTI ISRs (EXTI12 / EXTI10); task-context accesses must be
+ * guarded by noInterrupts()/interrupts() critical sections. */
 static ButtonDebouncer_t g_btnDebouncer;
-static UartCmdParser_t g_uartParser;
 static SwUartRx_t g_swUartRx;
+static UartCmdParser_t g_uartParser;
 static SystemContext_t g_ctx;
 static Scheduler_t g_scheduler;
 static LcdRenderCache_t g_lcdCache = { "", "", true };
@@ -67,6 +69,11 @@ static void isr_echo_overflow(void) {
 
 static void isr_echo_exti(void) {
     uint16_t cnt = (uint16_t)TIM2->CNT;
+    if ((TIM2->SR & TIM_SR_UIF) != 0U) {
+        TIM2->SR = (uint32_t)(~TIM_SR_UIF);
+        cnt = (uint16_t)TIM2->CNT;
+        echo_capture_overflow(&g_echoCapture);
+    }
     bool pin_high = (digitalRead(CFG_PIN_US_ECHO) == HIGH);
     echo_capture_edge(&g_echoCapture, pin_high, cnt);
 }
@@ -111,12 +118,17 @@ static void hal_init_gpio_and_buses(void) {
     Serial.println("[BOOT] 03 gpio-ok");
 
     g_lampTimer = new HardwareTimer(TIM3);
-    g_lampTimer->setPWM(1, CFG_PIN_LAMP_PWM, 1000, 0);
-
     g_buzzerTimer = new HardwareTimer(TIM4);
+    g_echoTimer = new HardwareTimer(TIM2);
+    if (g_lampTimer == nullptr || g_buzzerTimer == nullptr || g_echoTimer == nullptr) {
+        Serial.println("[ERR] HardwareTimer allocation failed");
+        for (;;) {
+        }
+    }
+
+    g_lampTimer->setPWM(1, CFG_PIN_LAMP_PWM, 1000, 0);
     g_buzzerTimer->setPWM(3, CFG_PIN_BUZZER_PWM, 2000, 0);
 
-    g_echoTimer = new HardwareTimer(TIM2);
     g_echoTimer->pause();
     {
         uint32_t tim_clk = g_echoTimer->getTimerClkFreq();
@@ -128,6 +140,8 @@ static void hal_init_gpio_and_buses(void) {
     g_echoTimer->resume();
 
     attachInterrupt(digitalPinToInterrupt(CFG_PIN_US_ECHO), isr_echo_exti, CHANGE);
+    NVIC_SetPriority(TIM2_IRQn, 1U);
+    NVIC_SetPriority(EXTI1_IRQn, 1U);
     attachInterrupt(digitalPinToInterrupt(CFG_PIN_BTN_POMODORO), isr_button_exti, CHANGE);
     Serial.println("[BOOT] 04 timers-ok (PWM + TIM2/EXTI1 echo + EXTI12 btn)");
 }
@@ -352,7 +366,7 @@ static void Task_DisplayTelemetry(uint32_t now_ms) {
                                                now_ms,
                                                &g_ctx,
                                                &g_sensors);
-        if (len > 0) {
+        if (len > 0 && (size_t)len < sizeof(uart_buf)) {
             Serial.println(uart_buf);
         }
 

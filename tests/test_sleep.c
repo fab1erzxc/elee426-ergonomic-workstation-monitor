@@ -134,19 +134,26 @@ static int test_fsm_away_hysteresis_and_proximity_wakeup_to_paused_idle(void) {
     fsm_step(&ctx, &s, 15400U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
 
-    /* Staying at 110 cm or 115 cm (not < 110 cm) or invalid timeout must NOT wake */
+    /* Staying at 115 cm, 111 cm (> 110 cm), or invalid timeout must NOT wake */
     s = make_sample(115U, true, 3950U, 16000U);
     fsm_step(&ctx, &s, 16000U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
     ASSERT_EQ_INT(15, ctx.outputs.lamp_pwm_pct); /* slews down toward 0%, never toward dark 100% */
 
-    s = make_sample(110U, true, 3950U, 16200U);
+    s = make_sample(111U, true, 3950U, 16200U);
     fsm_step(&ctx, &s, 16200U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
 
     s = make_sample(50U, false, 3950U, 16400U);
     fsm_step(&ctx, &s, 16400U);
     ASSERT_EQ_INT(STATE_LOW_POWER_SLEEP, ctx.state);
+
+    /* Exact outer normal boundary (110 cm) wakes into paused IDLE */
+    s = make_sample(110U, true, 3950U, 16600U);
+    fsm_step(&ctx, &s, 16600U);
+    ASSERT_EQ_INT(STATE_IDLE, ctx.state);
+    ASSERT_TRUE(ctx.outputs.green_led);
+    ASSERT_TRUE(ctx.outputs.lcd_backlight);
 
     /* Work focus timer pauses in sleep, then wakes into IDLE (< 110 cm) preserving remaining seconds */
     fsm_init(&ctx, true);

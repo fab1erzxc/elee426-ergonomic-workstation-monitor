@@ -39,7 +39,7 @@ Single-context glossary for the ELEE426 mini-project. Specs, docs, reviews and m
 
 - **Posture grace** — how long `TOO_CLOSE` must persist before `POSTURE_WARNING`.
 - **Away timeout** — how long `AWAY` must persist before `LOW_POWER_SLEEP`.
-- **Proximity wake** — leaving sleep because a valid reading is below `110 cm` (`FSM_CAUSE_PROXIMITY_WAKE`).
+- **Proximity wake** — leaving sleep because a valid reading is `<= 110 cm` (`FSM_CAUSE_PROXIMITY_WAKE`).
 - **Button wake** — leaving sleep on a debounced button event (`FSM_CAUSE_BUTTON_WAKE`); the timer stays paused.
 - **Transition event** — `FsmEvent_t` returned by `fsm_step` and `fsm_handle_button` carrying `from_state`, `to_state` and `FsmCause_t` (including same-state button actions such as `LONG_HOLD_RESET` in `IDLE` or `SHORT_PRESS_START`/`SHORT_PRESS_PAUSE` in `POSTURE_WARNING`, which trigger an LCD refresh without logging an `X -> X` line).
 - **Chime** — the 400 ms confirmation tone (break start, break end, long-hold reset).

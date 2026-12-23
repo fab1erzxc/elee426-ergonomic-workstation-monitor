@@ -42,23 +42,29 @@ void sw_uart_rx_isr_edge(SwUartRx_t *rx, bool pin_high, uint32_t now_us) {
     uint8_t new_level = pin_high ? 1U : 0U;
     if (rx->in_frame) {
         uint32_t dt = (uint32_t)(now_us - rx->last_edge_us);
-        uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
 
-        if (nbits == 0U && rx->bit_pos == 0U) {
-            rx->in_frame = false;
-        } else if (dt > (12U * SW_UART_BIT_US) && rx->last_level == 0U) {
+        if (dt > (12U * SW_UART_BIT_US)) {
+            if (rx->last_level == 1U && rx->bit_pos < 9U) {
+                sw_uart_advance_bits(rx, (uint32_t)(9U - rx->bit_pos), 1U);
+                sw_uart_push_byte(rx, rx->rx_byte);
+            }
             rx->in_frame = false;
         } else {
-            sw_uart_advance_bits(rx, nbits, rx->last_level);
-            if (rx->bit_pos >= 9U) {
-                bool valid_stop = (rx->last_level == 1U) || (new_level == 1U);
-                if (valid_stop) {
-                    sw_uart_push_byte(rx, rx->rx_byte);
-                }
+            uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
+            if (nbits == 0U) {
                 rx->in_frame = false;
             } else {
-                rx->last_level = new_level;
-                rx->last_edge_us = now_us;
+                sw_uart_advance_bits(rx, nbits, rx->last_level);
+                if (rx->bit_pos >= 9U) {
+                    bool valid_stop = (rx->last_level == 1U) || (new_level == 1U);
+                    if (valid_stop) {
+                        sw_uart_push_byte(rx, rx->rx_byte);
+                    }
+                    rx->in_frame = false;
+                } else {
+                    rx->last_level = new_level;
+                    rx->last_edge_us = now_us;
+                }
             }
         }
     }
@@ -78,13 +84,19 @@ void sw_uart_rx_flush(SwUartRx_t *rx, uint32_t now_us) {
     }
 
     uint32_t dt = (uint32_t)(now_us - rx->last_edge_us);
-    uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
-
-    if (rx->last_level == 1U && (rx->bit_pos + nbits) >= 9U) {
-        sw_uart_advance_bits(rx, 9U - rx->bit_pos, 1U);
-        sw_uart_push_byte(rx, rx->rx_byte);
+    if (dt > (12U * SW_UART_BIT_US)) {
+        if (rx->last_level == 1U && rx->bit_pos < 9U) {
+            sw_uart_advance_bits(rx, (uint32_t)(9U - rx->bit_pos), 1U);
+            sw_uart_push_byte(rx, rx->rx_byte);
+        }
         rx->in_frame = false;
-    } else if (dt > (12U * SW_UART_BIT_US)) {
+        return;
+    }
+
+    uint32_t nbits = (dt + (SW_UART_BIT_US / 2U)) / SW_UART_BIT_US;
+    if (rx->last_level == 1U && rx->bit_pos < 9U && (rx->bit_pos + nbits) >= 9U) {
+        sw_uart_advance_bits(rx, (uint32_t)(9U - rx->bit_pos), 1U);
+        sw_uart_push_byte(rx, rx->rx_byte);
         rx->in_frame = false;
     }
 }
@@ -160,6 +172,11 @@ UartCommand_t telemetry_uart_cmd_feed_char(UartCmdParser_t *parser, char ch) {
         return UART_CMD_NONE;
     }
 
+    if (!is_uart_space(ch) && ((unsigned char)ch < 0x20U || (unsigned char)ch > 0x7EU)) {
+        parser->overflow = true;
+        return UART_CMD_NONE;
+    }
+
     if (!parser->overflow) {
         if (parser->len < (UART_CMD_BUF_SIZE - 1U)) {
             parser->buf[parser->len++] = ascii_upper(ch);
@@ -231,12 +248,16 @@ int telemetry_format_fsm_event(char *buf,
         return 0;
     }
 
-    return snprintf(buf,
-                    buf_size,
-                    "[EVT] FSM: %s -> %s (%s)",
-                    telemetry_state_name(event->from_state),
-                    telemetry_state_name(event->to_state),
-                    telemetry_cause_name(event->cause));
+    int ret = snprintf(buf,
+                       buf_size,
+                       "[EVT] FSM: %s -> %s (%s)",
+                       telemetry_state_name(event->from_state),
+                       telemetry_state_name(event->to_state),
+                       telemetry_cause_name(event->cause));
+    if (ret < 0 || (size_t)ret >= buf_size) {
+        return -1;
+    }
+    return ret;
 }
 
 int telemetry_format_uart_status(char *buf,
@@ -249,15 +270,19 @@ int telemetry_format_uart_status(char *buf,
     }
 
     uint32_t remaining = pomodoro_remaining_sec(&ctx->pomodoro);
-    return snprintf(buf,
-                    buf_size,
-                    "TICK=%lu,STATE=%s,DIST=%u,LUX_ADC=%u,PWM=%u,TMR=%lu",
-                    (unsigned long)tick_ms,
-                    telemetry_state_name(ctx->state),
-                    (unsigned int)sensors->distance_cm,
-                    (unsigned int)sensors->lux_adc,
-                    (unsigned int)ctx->outputs.lamp_pwm_pct,
-                    (unsigned long)remaining);
+    int ret = snprintf(buf,
+                       buf_size,
+                       "TICK=%lu,STATE=%s,DIST=%u,LUX_ADC=%u,PWM=%u,TMR=%lu",
+                       (unsigned long)tick_ms,
+                       telemetry_state_name(ctx->state),
+                       (unsigned int)sensors->distance_cm,
+                       (unsigned int)sensors->lux_adc,
+                       (unsigned int)ctx->outputs.lamp_pwm_pct,
+                       (unsigned long)remaining);
+    if (ret < 0 || (size_t)ret >= buf_size) {
+        return -1;
+    }
+    return ret;
 }
 
 int telemetry_format_mode_event(char *buf,
@@ -267,11 +292,15 @@ int telemetry_format_mode_event(char *buf,
         return -1;
     }
 
-    return snprintf(buf,
-                    buf_size,
-                    "[EVT] MODE=%s,TMR=%lu",
-                    pomodoro_is_demo_mode(pomodoro) ? "DEMO" : "NORMAL",
-                    (unsigned long)pomodoro_remaining_sec(pomodoro));
+    int ret = snprintf(buf,
+                       buf_size,
+                       "[EVT] MODE=%s,TMR=%lu",
+                       pomodoro_is_demo_mode(pomodoro) ? "DEMO" : "NORMAL",
+                       (unsigned long)pomodoro_remaining_sec(pomodoro));
+    if (ret < 0 || (size_t)ret >= buf_size) {
+        return -1;
+    }
+    return ret;
 }
 
 int telemetry_format_lcd(char *line1,

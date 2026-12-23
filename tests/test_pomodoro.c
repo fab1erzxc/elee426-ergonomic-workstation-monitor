@@ -342,6 +342,17 @@ static int test_fsm_runtime_demo_mode_switch_updates_timings_and_durations(void)
     return 0;
 }
 
+static UartCommand_t feed_uart_bytes(UartCmdParser_t *parser, const char *bytes, size_t len) {
+    UartCommand_t last = UART_CMD_NONE;
+    for (size_t i = 0U; i < len; i++) {
+        UartCommand_t cmd = telemetry_uart_cmd_feed_char(parser, bytes[i]);
+        if (cmd != UART_CMD_NONE) {
+            last = cmd;
+        }
+    }
+    return last;
+}
+
 static UartCommand_t feed_uart_str(UartCmdParser_t *parser, const char *s) {
     UartCommand_t last = UART_CMD_NONE;
     for (size_t i = 0U; s[i] != '\0'; i++) {
@@ -364,6 +375,19 @@ static int test_telemetry_uart_parser_handles_demo_normal_toggle_and_noise(void)
     /* Oversized garbage line must be ignored and not leak into the next valid command */
     ASSERT_EQ_INT(UART_CMD_NONE, feed_uart_str(&parser, "THIS_IS_WAY_TOO_LONG_COMMAND\n"));
     ASSERT_EQ_INT(UART_CMD_NORMAL, feed_uart_str(&parser, "normal\n"));
+
+    /* Embedded NUL must reject the line without leaking into the next valid command */
+    static const char embedded_nul[] = "DEMO\0GARBAGE\n";
+    ASSERT_EQ_INT(UART_CMD_NONE,
+                  feed_uart_bytes(&parser, embedded_nul, sizeof(embedded_nul) - 1U));
+    ASSERT_EQ_INT(UART_CMD_NORMAL, feed_uart_str(&parser, "NORMAL\n"));
+
+    /* Non-printable control byte inside a command must be rejected */
+    ASSERT_EQ_INT(UART_CMD_NONE, feed_uart_str(&parser, "DE\x01MO\n"));
+    ASSERT_EQ_INT(UART_CMD_TOGGLE, feed_uart_str(&parser, "TOGGLE\n"));
+
+    /* Trailing tab whitespace must still parse cleanly */
+    ASSERT_EQ_INT(UART_CMD_DEMO, feed_uart_str(&parser, "DEMO\t\n"));
     return 0;
 }
 
@@ -417,6 +441,56 @@ static int test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit(void) {
     sw_uart_rx_flush(&rx, t_us + 200U);
     ASSERT_EQ_INT(0x81, sw_uart_rx_pop(&rx));
     ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+    return 0;
+}
+
+static int test_sw_uart_rx_rejects_midframe_glitch_and_handles_extreme_timeout(void) {
+    SwUartRx_t rx;
+    sw_uart_rx_init(&rx);
+
+    /* Short mid-frame glitch (dt < SW_UART_BIT_US / 2U) must abort frame without pushing garbage */
+    uint32_t t = 10000U;
+    sw_uart_rx_isr_edge(&rx, false, t);                  /* start bit */
+    sw_uart_rx_isr_edge(&rx, true, t + SW_UART_BIT_US);  /* bit 0 = 0, transition to high */
+    sw_uart_rx_isr_edge(&rx, false, t + (2U * SW_UART_BIT_US)); /* bit 1 = 1, transition to low */
+    sw_uart_rx_isr_edge(&rx, true, t + (2U * SW_UART_BIT_US) + 12U); /* glitch: dt=12 < 52 */
+    sw_uart_rx_flush(&rx, t + (2U * SW_UART_BIT_US) + 2000U);
+    ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+
+    /* Extreme timeout on stuck-low frame (dt = 0xFFFFFFF0U) must abort without pushing garbage */
+    sw_uart_rx_init(&rx);
+    uint32_t start = 10000U;
+    sw_uart_rx_isr_edge(&rx, false, start);
+    sw_uart_rx_isr_edge(&rx, true, start + 0xFFFFFFF0U);
+    ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+
+    sw_uart_rx_init(&rx);
+    sw_uart_rx_isr_edge(&rx, false, start);
+    sw_uart_rx_flush(&rx, start + 0xFFFFFFF0U);
+    ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+
+    /* Extreme timeout on trailing-high valid frame (0x81) must not wrap nbits to 0 */
+    sw_uart_rx_init(&rx);
+    uint32_t t_hi = start;
+    sim_uart_tx_byte(&rx, 0x81U, &t_hi);
+    sw_uart_rx_flush(&rx, start + (8U * SW_UART_BIT_US) + 0xFFFFFFF0U);
+    ASSERT_EQ_INT(0x81, sw_uart_rx_pop(&rx));
+    ASSERT_EQ_INT(-1, sw_uart_rx_pop(&rx));
+    return 0;
+}
+
+static int test_telemetry_format_uart_status_rejects_truncation(void) {
+    SystemContext_t ctx;
+    SensorData_t s = make_good_sample(1000U);
+    fsm_init(&ctx, true);
+
+    char small_buf[16];
+    ASSERT_EQ_INT(-1, telemetry_format_uart_status(small_buf, sizeof(small_buf), 1000U, &ctx, &s));
+
+    char full_buf[128];
+    int len = telemetry_format_uart_status(full_buf, sizeof(full_buf), 1000U, &ctx, &s);
+    ASSERT_TRUE(len > 0);
+    ASSERT_TRUE((size_t)len < sizeof(full_buf));
     return 0;
 }
 
@@ -597,6 +671,8 @@ int main(void) {
     RUN_TEST(test_fsm_runtime_demo_mode_switch_updates_timings_and_durations);
     RUN_TEST(test_telemetry_uart_parser_handles_demo_normal_toggle_and_noise);
     RUN_TEST(test_sw_uart_rx_decodes_9600_edges_and_trailing_high_bit);
+    RUN_TEST(test_sw_uart_rx_rejects_midframe_glitch_and_handles_extreme_timeout);
+    RUN_TEST(test_telemetry_format_uart_status_rejects_truncation);
     RUN_TEST(test_pomodoro_countdown_preserves_remainder_across_long_tick);
     RUN_TEST(test_pomodoro_break_interruption_never_leaks_remainder_to_work);
     RUN_TEST(test_fsm_button_returns_transition_events_and_causes);
