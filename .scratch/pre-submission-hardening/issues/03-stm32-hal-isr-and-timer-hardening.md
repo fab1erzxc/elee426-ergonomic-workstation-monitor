@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Harden UART command parser, SW UART RX, and telemetry formatting
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Allowed Scope
 - Modify **only**: `sketch.ino`, `config.h`.
