@@ -73,6 +73,8 @@ The draft PRD listed `PA8`/`PA9` for HC-SR04 and `PB10` for the buzzer, which co
 | `bz1` | `wokwi-buzzer` | Alert / Chime | `PB8` | `TIM4_CH3` Hardware PWM (`2 kHz`, `0%`/`50%`) |
 | `btn1` | `wokwi-pushbutton` | Pomodoro Control | `PB12` | `GPIOB` `INPUT_PULLUP` + `EXTI12` (`CHANGE`) |
 
+> **Real-Silicon Hardware Note:** On a physical STM32F103C8 Blue Pill, `PA1` is not 5V-tolerant; interfacing a 5V HC-SR04 `ECHO` pin requires a `1 kΩ / 2 kΩ` resistive voltage divider (clamping `5 V` to `~3.33 V`) before `PA1`. Wokwi's digital model does not enforce 5V-tolerance limits.
+
 ### 2.2 Cortex-M3 Memory Map & Register-Level Access
 
 On the ARM Cortex-M3 (`STM32F103C8`), Flash occupies `0x0800_0000–0x0800_FFFF`, SRAM occupies `0x2000_0000–0x2000_4FFF`, peripherals are memory-mapped from `0x4000_0000` (APB1/APB2), and core system peripherals (`SysTick`, `NVIC`, `SCB`) reside on the Private Peripheral Bus (`0xE000_0000`):
@@ -112,11 +114,11 @@ The codebase isolates pure-C application logic from Arduino/STM32 HAL calls so e
 
 1. **Ultrasonic Distance (`sensors.c`):**
    - `Task_SensorAcquire` harvests the previous non-blocking `EXTI1`+`TIM2->CNT` pulse width (`58..25000 µs` valid bounds, $\text{cm} = \lfloor t_{\mu\text{s}} / 58 \rfloor$) before firing the next `12 µs` `TRIG` pulse on `PA4`.
-   - Timeouts are encoded as `US_TIMEOUT_SENTINEL` (`0xFFFF`) inside a 3-sample median window (`DistanceFilter_t`). Single high/low glitches and isolated timeouts are rejected; `>= 2` timeouts in 3 samples mark `distance_valid = false` (`ZONE_AWAY`).
+   - Timeouts are encoded as `US_TIMEOUT_SENTINEL` (`0xFFFF`) inside a 3-sample median window (`DistanceFilter_t`). Single high/low glitches and isolated timeouts are rejected; `>= 2` timeouts in 3 samples mark `distance_valid = false` (`ZONE_AWAY`), while on the very first ultrasonic sample (`count == 1`), a single timeout yields `distance_valid = false`.
 2. **Distance Zones & Hysteresis (`fsm.c`):**
    - `< 45 cm`: `ZONE_TOO_CLOSE` (starts `T_POSTURE_GRACE`: `3 s` demo / `10 s` normal).
-   - `45–110 cm`: `ZONE_NORMAL` (resets posture/away timers, green LED ON).
-   - `111–120 cm`: `ZONE_HYSTERESIS` (neutral band — resets posture/away counters while awake, restores `prev_state` from `POSTURE_WARNING`, but does **not** wake `LOW_POWER_SLEEP`).
+   - `45–110 cm`: `ZONE_NORMAL` (resets posture/away timers, green LED ON; any valid distance `<= 110 cm` wakes `LOW_POWER_SLEEP`).
+   - `111–120 cm`: `ZONE_HYSTERESIS` (neutral band — resets posture/away counters while awake, restores `prev_state` from `POSTURE_WARNING`, but stays asleep in `LOW_POWER_SLEEP`).
    - `> 120 cm` or `distance_valid == false`: `ZONE_AWAY` (starts `T_AWAY_TIMEOUT`: `8 s` demo / `30 s` normal).
 3. **Adaptive Ambient Lighting (`sensors.c`, `actuators.c`):**
    - `ADC1_IN0` (`0..4095`) is smoothed by an $O(1)$ 5-sample ring-buffer moving average (`LuxFilter_t`).
@@ -166,7 +168,7 @@ Since $U = 0.09 \le 0.7798$, the task set is **guaranteed schedulable** under Ra
 **Worst-Case Response Time (including cooperative non-preemptive blocking $B_i \le C_3 = 15\text{ ms}$):**
 - $R_1 \le B_1 + C_1 = 15 + 5 = 20\text{ ms} \ll T_1 = 100\text{ ms}$
 - $R_2 \le B_2 + C_2 + C_1 = 15 + 2 + 5 = 22\text{ ms} \ll T_2 = 200\text{ ms}$
-- $R_3 = C_3 + \lceil R_3/100 \rceil C_1 + \lceil R_3/200 \rceil C_2 = 15 + 5 + 2 = 22\text{ ms} \ll T_3 = 500\text{ ms}$
+- $R_3 = C_3 + \lceil R_3/100 \rceil C_1 + \lceil R_3/200 \rceil C_2 = 15 + 5 + 2 = 22\text{ ms} \ll T_3 = 500\text{ ms}$ *(matches cooperative non-preemptive execution $C_1 + C_2 + C_3 = 22\text{ ms}$ only because $22 \le 100$, so no second `100 ms` release occurs within the burst)*
 
 ### 5.2 Hyperperiod Gantt Timeline (`0–500 ms` RMS Schedule)
 
@@ -201,7 +203,7 @@ Display(P1)  [7-22]                                                             
 | **Lamp & Buzzer Waveforms** | **Hardware** | `TIM3_CH1` (`1 kHz`), `TIM4_CH3` (`2 kHz`) | Compute `0–100%` duty, `±2%` deadband, `±5%` slew, `5 s` beep cadence | Cycle-accurate PWM waveforms in timer silicon eliminate CPU bit-banging jitter |
 | **Ultrasonic Echo Timing** | **HW + SW** | `TIM2` `1 MHz` free-running counter + `EXTI1` | Trigger `12 µs` pulse, subtract `CNT` edges, median-3 outlier rejection | Hardware counter achieves `1 µs` (`~0.17 mm`) resolution without blocking `pulseIn()` |
 | **Analog Light Acquisition** | **HW + SW** | `ADC1` 12-bit SAR converter | Trigger conversion at `100 ms`, 5-point moving average, inverse LUT/linear map | Silicon SAR handles analog sampling; SW filter & deadband are easily tuned |
-| **LCD & Serial Framing** | **HW + SW** | `I2C1` (`PB6/PB7`), `USART1_TX` (`PA9`) | `16x2` line diff cache (`hal_lcd_write_row`), `sprintf` telemetry, `EXTI10` RX fallback | Hardware `I2C1`/`USART1` serialize bytes; SW batches updates to `500/1000 ms` |
+| **LCD & Serial Framing** | **HW + SW** | `I2C1` (`PB6/PB7`), `USART1_TX` (`PA9`) | `16x2` line diff cache (`hal_lcd_write_row`), `snprintf` telemetry, `EXTI10` RX fallback | Hardware `I2C1`/`USART1` serialize bytes; SW batches updates to `500/1000 ms` |
 | **Control Policy & Timer** | **Software** | `SysTick` (`1 ms`) | `button_poll` debounce, 5-state FSM, grace/away timers, Pomodoro countdown | Control rules and `DEMO`/`NORMAL` profiles change frequently and fit cleanly in C |
 
 **SoPC / FPGA Equivalency (ELEE426 Chapters 11–12):** In an Intel Quartus Prime / Platform Designer SoPC architecture (e.g., Nios II soft-core + Avalon-MM interconnect), `TIM2`/`TIM3`/`TIM4`, `ADC`, `I2C`, `UART`, and `GPIO/PIO` map directly to memory-mapped Avalon IP peripherals at fixed base addresses, while the `sensors.c` / `fsm.c` / `actuators.c` logic executes as C firmware on the soft processor across the exact same hardware/software boundary.
@@ -213,7 +215,7 @@ Display(P1)  [7-22]                                                             
 ### 7.1 Software Low-Power Sleep Strategy vs STM32 Hardware `PWR`
 
 - **Implemented in `STATE_LOW_POWER_SLEEP`:**
-  1. Lamp PWM forced to `0%`, Green/Red LEDs OFF, Buzzer OFF, LCD backlight OFF (`SLEEP MODE MM:SS`), Pomodoro countdown paused (`TMR` preserved).
+  1. Lamp PWM forced to `0%`, Green/Red LEDs OFF, Buzzer OFF, LCD backlight OFF (`SLEEP MODE MM:SS`), Pomodoro countdown paused (`TMR` preserved; reset to default work duration `25 s` / `25 min` when entering sleep from `BREAK_TIME`).
   2. `Task_SensorAcquire` throttles ultrasonic/ADC polling from `100 ms` to `1000 ms` (`SENSOR_SLEEP_PERIOD_MS`).
   3. `loop()` executes ARM `__WFI()` (Wait For Interrupt), halting the Cortex-M3 clock until the next `SysTick` (`1 ms`) or `EXTI12` button edge.
 - **Physical Hardware Contrast (real STM32F103 vs Wokwi):** On physical silicon, true deep sleep uses `PWR->CR` (`PDDS`/`LPDS`) + `SCB->SCR |= SLEEPDEEP` to enter **Stop Mode** (gating `SysTick` and HSI/HSE/PLL clocks down to ~`20 µA`, waking strictly on `EXTI` lines or `RTC` Alarm), **DMA1** to stream `ADC1` without CPU wakeups, and **IWDG** (clocked by the independent `40 kHz` LSI RC oscillator) to reset hung tasks. Because Wokwi's `board-stm32-bluepill` does not simulate `PWR` Stop/Standby, `DMA`, `RTC`, or `IWDG` registers, those blocks are covered architecturally while software low-power behavior is fully demonstrated in simulation.
@@ -228,6 +230,6 @@ Display(P1)  [7-22]                                                             
 
 ## 8. Verification Summary
 
-- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -pedantic`):** **39 / 39 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (10), `test_lighting` (7), `test_pomodoro` (7), and `test_sleep` (4).
+- **Host C Unit & Behavioral Suite (`make -C tests test`, `-std=c11 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -pedantic`):** **42 / 42 passing** across `test_baseline` (4), `test_scheduler` (7), `test_posture` (10), `test_lighting` (7), `test_pomodoro` (9), and `test_sleep` (5).
 - **STM32F103C8 Cross-Compilation (`arduino-cli`, `BLUEPILL_F103C8`):** **0 errors / 0 project warnings** (`36,944 B` Flash / `56%`, `1,940 B` RAM / `9%`).
 - **Live Wokwi Simulation:** All 5 functional acceptance scenarios verified end-to-end in VS Code Wokwi across tickets `01–05` (see [docs/wokwi_verification.md](wokwi_verification.md)).

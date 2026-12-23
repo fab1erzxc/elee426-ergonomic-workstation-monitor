@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Fix FSM break-to-sleep timer reset and 110 cm wakeup boundary, 03: Harden STM32 echo ISR, timer allocation, and stale firmware comments
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Allowed Scope
 - Modify **only**: `build.ps1`, `docs/fsm_diagram.mmd`, `docs/architecture.md`, `docs/wokwi_verification.md`, `docs/defense_guide.md`.

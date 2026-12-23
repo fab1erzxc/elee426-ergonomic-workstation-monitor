@@ -27,7 +27,7 @@ stateDiagram-v2
 
     STATE_LOW_POWER_SLEEP : Lamp PWM forced 0%, LEDs & Buzzer OFF
     STATE_LOW_POWER_SLEEP : LCD backlight OFF ("SLEEP MODE MM:SS")
-    STATE_LOW_POWER_SLEEP : Timer paused (TMR preserved), Sensors 1000 ms
+    STATE_LOW_POWER_SLEEP : Timer paused (TMR preserved; work dur. if from BREAK), Sensors 1000 ms
     STATE_LOW_POWER_SLEEP : CPU executes __WFI() in loop()
 
     STATE_IDLE --> STATE_WORK_FOCUS : BTN_SHORT_PRESS (< 1.5 s)\n[start / resume TMR]
@@ -51,6 +51,6 @@ stateDiagram-v2
     STATE_IDLE --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[EVT ENTER_LOW_POWER]
     STATE_WORK_FOCUS --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
     STATE_POSTURE_WARNING --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
-    STATE_BREAK_TIME --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[pause TMR, EVT ENTER_LOW_POWER]
+    STATE_BREAK_TIME --> STATE_LOW_POWER_SLEEP : ZONE_AWAY (> 120 cm or timeout)\nfor T_AWAY_TIMEOUT (8 s / 30 s)\n[reset TMR to 25 s / 25 min, EVT ENTER_LOW_POWER]
 
-    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist < 110 cm [WAKEUP PROXIMITY]\nOR EXTI12 button [WAKEUP BUTTON]\n(restores paused TMR & adaptive lamp)
+    STATE_LOW_POWER_SLEEP --> STATE_IDLE : dist <= 110 cm [WAKEUP PROXIMITY]\nOR EXTI12 button [WAKEUP BUTTON]\n(restores paused TMR & adaptive lamp)

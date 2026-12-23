@@ -12,7 +12,7 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    ```powershell
    .\build.ps1
    ```
-   Expected result: `39/39` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 7, `test_sleep` 4) and `build/sketch.ino.bin` compiles cleanly.
+   Expected result: `42/42` host tests pass (`test_baseline` 4, `test_scheduler` 7, `test_posture` 10, `test_lighting` 7, `test_pomodoro` 9, `test_sleep` 5) and `build/sketch.ino.bin` compiles cleanly.
 2. Open the repository in VS Code and launch **Command Palette -> `Wokwi: Start Simulator`** (uses `wokwi.toml` -> `build/sketch.ino.bin` and `diagram.json`).
 
 ### Option B — Browser Wokwi (Zero Local Toolchain)
@@ -36,9 +36,10 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
    [RUN] task=SensorAcquire first iteration
    [RUN] task=ControlFSM first iteration
    [RUN] task=DisplayTelemetry first iteration
+   TICK=...,STATE=IDLE,DIST=0,LUX_ADC=1001,PWM=5,TMR=25
    TICK=...,STATE=IDLE,DIST=70,LUX_ADC=1001,PWM=24,TMR=25
    ```
-   Confirm `TICK=...` prints steadily at `1000 ms` intervals with zero wiring/compile errors.
+   The very first UART line at boot shows `DIST=0,PWM=5` (before the first ultrasonic echo completes and while lamp slew ramps from `0%`), settling quickly to `DIST=70,PWM=24`. Confirm `TICK=...` prints steadily at `1000 ms` intervals with zero wiring/compile errors.
 3. **Expected Hardware / LCD:**
    - Green LED (`led_green`, `PB0`) is **ON**; Red LED (`led_red`, `PB1`) is **OFF**.
    - LCD (`lcd1`, `0x27`) backlight is **ON**, displaying:
@@ -113,10 +114,10 @@ This reproducible runbook verifies all five acceptance criteria from `PRD.md` on
 2. Drag `us1` `> 120 cm` (e.g., `150 cm`) and wait `8 s` (`T_AWAY_TIMEOUT` in demo mode):
    - Serial logs `[EVT] FSM: WORK_FOCUS -> LOW_POWER_SLEEP` and `[EVT] ENTER_LOW_POWER`.
    - `led_lamp` (`PWM=0%`), `led_green`, `led_red`, and `bz1` all turn **OFF**.
-   - LCD backlight turns **OFF** and Row 1 displays `SLEEP MODE 00:12` (paused `TMR` preserved).
+   - LCD backlight turns **OFF** and Row 1 displays `SLEEP MODE 00:12` (paused `TMR` preserved; note that entering sleep from `BREAK_TIME` instead resets `TMR` to the default work duration, `00:25` demo / `25:00` normal).
 3. Drag `us1` into the `111–120 cm` hysteresis band (e.g., `115 cm`) for several seconds:
    - System stays in `LOW_POWER_SLEEP`; `TICK=...` continues every `1000 ms`, confirming `__WFI()` wakes cleanly on `SysTick` without stalling.
-4. **Wakeup Path 1 (Proximity `< 110 cm`):** Drag `us1` to `70 cm` -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
+4. **Wakeup Path 1 (Proximity `<= 110 cm`):** Drag `us1` to `70 cm` (or `110 cm`) -> Serial logs `[EVT] FSM: LOW_POWER_SLEEP -> IDLE` and `[EVT] WAKEUP: PROXIMITY`; LCD backlight, Green LED, and adaptive `PWM` restore with `TMR` still paused at `00:12`.
 5. **Wakeup Path 2 (Button `EXTI12`):** Trigger sleep again (even while `us1` remains `> 120 cm`), then press `btn1` -> Serial logs `[EVT] BTN: SHORT_PRESS`, `[EVT] FSM: LOW_POWER_SLEEP -> IDLE`, `[EVT] WAKEUP: BUTTON`, restoring paused `IDLE`.
 
 ---
